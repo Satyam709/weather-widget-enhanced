@@ -1,11 +1,13 @@
 function getWindDirectionIconCode(angle) {
     const iconCodes = ['\uf060', '\uf05e', '\uf061', '\uf05b', '\uf05c', '\uf05a', '\uf059', '\uf05d']
-    let n = Math.round((angle + 22.5) / 45) - 1
-    var iconCode = iconCodes[n]
-    if (!iconCode) {
-        iconCode = '\uf073'
+    var a = Number(angle)
+    if (angle === null || angle === undefined || angle === "" || !isFinite(a)) {
+        return '\uf073'
     }
-    return iconCode
+    // Normalise to [0, 360) and use sectors centred on each direction
+    // (360° used to fall outside the table and 40° was drawn as north).
+    a = ((a % 360) + 360) % 360
+    return iconCodes[Math.round(a / 45) % 8]
 }
 
 var WeatherFont = {

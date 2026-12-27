@@ -13,23 +13,10 @@
             <default>0</default>
         </entry>
         <entry name="places" type="String">
-          <default>
-          [
-          <!--{"providerId": "om", "placeIdentifier": "latitude=52.6333&amp;longitude=-1.1333&amp;altitude=65", "placeAlias": "Leicester, UK", "timezoneID": 159},-->
-          <!--{"providerId": "om", "placeIdentifier": "latitude=25.3008&amp;longitude=91.6961&amp;altitude=1505","placeAlias":"Cherrapunji, IN (OM)","timezoneID":192},-->
-          <!--{"providerId": "metno", "placeIdentifier": "lat=25.3008&amp;lon=91.6961&amp;altitude=1505","placeAlias":"Cherrapunji, IN","timezoneID":192},-->
-          {"providerId": "om", "placeIdentifier": "latitude=49.2496&amp;longitude=-123.1193&amp;altitude=65", "placeAlias": "Vancouver, CA", "timezoneID": 109},
-          {"providerId": "om", "placeIdentifier": "latitude=49.3766&amp;longitude=-82.0372&amp;altitude=237", "placeAlias": "Fauquier-Strickland, CA", "timezoneID": 88},
-          {"providerId": "owm", "placeIdentifier": "2644668", "placeAlias": "Leicester, UK (OWM)"},
-          {"providerId": "owm", "placeIdentifier": "5368361", "placeAlias": "Los Angeles, USA (OWM)"},
-          {"providerId": "metno", "placeIdentifier": "lat=13.7539&amp;lon=100.5014&amp;altitude=12", "placeAlias": "Bangkok, TH","timezoneID":360},
-          {"providerId": "metno", "placeIdentifier": "lat=25.3008&amp;lon=91.6961&amp;altitude=1505","placeAlias":"Cherrapunji, IN","timezoneID":192},
-          <!--{"providerId": "om", "placeIdentifier": "latitude=13.7539&amp;longitude=100.5014&amp;altitude=12", "placeAlias": "Bangkok, TH (OM)","timezoneID":360},-->
-          <!--{"providerId": "om", "placeIdentifier": "latitude=25.3008&amp;longitude=91.6961&amp;altitude=1505","placeAlias":"Cherrapunji, IN (OM)","timezoneID":192},-->
-          {"providerId": "om", "placeIdentifier": "latitude=38.5024&amp;longitude=-0.1304&amp;altitude=30", "placeAlias": "Benidorm, ES", "timezoneID":146}
-
-          ]
-        </default>
+          <!-- First run: one automatic "current location" place, so new users
+               immediately see their own weather. More places can be added in
+               the settings. -->
+          <default>[{"providerId": "om", "placeIdentifier": "", "placeAlias": "", "timezoneID": -1, "isCurrentLocation": true}]</default>
         </entry>
         <entry name="reloadIntervalMin" type="Int">
             <default>30</default>
@@ -39,6 +26,34 @@
         </entry>
         <entry name="qml_XHR_ALLOW_FILE_READ" type="Bool">
             <default>false</default>
+        </entry>
+        <!-- Automatic "current location" -->
+        <entry name="locationUseGeoclue" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="locationUseWifi" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="locationUseIp" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="locationWifiServiceUrl" type="String">
+            <default></default>
+        </entry>
+        <!-- Optional Google Geolocation API key (most accurate Wi-Fi positioning) -->
+        <entry name="locationGoogleApiKey" type="String">
+            <default></default>
+        </entry>
+        <entry name="locationRefreshMin" type="Int">
+            <default>15</default>
+        </entry>
+        <!-- JSON array of locations the user confirmed for nearby Wi-Fi networks -->
+        <entry name="knownLocations" type="String">
+            <default>[]</default>
+        </entry>
+        <!-- JSON of the last location fix, used for instant start-up -->
+        <entry name="lastLocationFix" type="String">
+            <default></default>
         </entry>
     </group>
 

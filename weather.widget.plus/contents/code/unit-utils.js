@@ -26,7 +26,8 @@ function getTemperatureNumber(temperatureStr, temperatureType) {
     } else if (temperatureType === TemperatureType.KELVIN) {
         fl = toKelvin(fl)
     }
-    return Math.round(fl)
+    // "+ 0" turns -0 into 0, so values like -0.3 °C are not shown as "-0°".
+    return Math.round(fl) + 0
 }
 
 function kelvinToCelsia(kelvin) {

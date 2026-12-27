@@ -39,6 +39,9 @@ Item {
     }
 
     function loadDataFromInternet(successCallback, failureCallback, locationObject) {
+        // Note: do not declare a nested function named failureCallback here -
+        // it would shadow this parameter (that bug hid every download failure).
+        var reportFailure = failureCallback
 
         dbgprint2("loadDataFromInternet: " + currentPlace.alias)
 
@@ -51,7 +54,7 @@ Item {
             weatherURL = Qt.resolvedUrl('../../code/weather/weather.json')
         }
         dbgprint("Downloading Weather Data from: " + weatherURL)
-        var xhr1 = DataLoader.fetchJsonFromInternet(weatherURL, successWeather, failureCallback)
+        var xhr1 = DataLoader.fetchJsonFromInternet(weatherURL, successWeatherSafe, onFailure)
         return [xhr1]
 
         function successWeather(jsonString) {
@@ -226,11 +229,11 @@ Item {
             // let omPtr = 8
             var localTime =  UnitUtils.convertDate(new Date(wd.time[wdPtr] + ":00Z"), 2, currentPlace.timezoneOffset)
             var displayTime = UnitUtils.convertDate(new Date(wd.time[wdPtr] + ":00Z"), main.timezoneType, offset)
-            while ((wdPtr < wd.time.length) && ((displayTime.getHours() - 3) % 6 ) != 0) {
-
+            while ((wdPtr < wd.time.length - 1) && (displayTime.getHours() % 6) !== 3) {
                 wdPtr++
-                //omPtr++
-                displayTime = UnitUtils.convertDate(new Date(wd.time[wdPtr]), main.timezoneType, offset)
+                // Open-Meteo times are UTC without a suffix: parse them as UTC
+                // (this loop used to parse them as local time).
+                displayTime = UnitUtils.convertDate(new Date(wd.time[wdPtr] + ":00Z"), main.timezoneType, offset)
             }
             let x = 0
             let y = 0
@@ -393,11 +396,21 @@ Item {
             return Qt.locale().dayName(date.getDay(), Locale.ShortFormat) + ' ' + date.getDate() + '/' + (date.getMonth() + 1)
         }
 
-        function failureCallback() {
-            dbgprint("DOH!")
-            currentWeatherModel = emptyWeatherModel()
-            // loadingData.loadingDatainProgress=false
+        // Parsing errors (unexpected API answers) are reported as failures
+        // instead of throwing and leaving the widget stuck in "loading".
+        function successWeatherSafe(jsonString) {
+            try {
+                successWeather(jsonString)
+            } catch (e) {
+                console.warn("[weatherWidget] could not parse weather data: " + e)
+                onFailure(i18n("Could not read the weather data"))
+            }
+        }
+        function onFailure(message) {
+            dbgprint("weather download failed: " + message)
+            // Keep showing the previous data; main.qml schedules a retry.
             main.loadingDataComplete = true
+            reportFailure(message)
         }
 
         function loadCompleted() {

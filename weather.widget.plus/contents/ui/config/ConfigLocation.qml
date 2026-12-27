@@ -4,6 +4,8 @@ import QtQuick.Layouts
 import "../../code/config-utils.js" as ConfigUtils
 import "../../code/placesearch-helpers.js" as Helper
 import "../../code/timezoneData.js" as TZData
+import "../../code/location-engine.js" as LocationEngine
+import ".." as WidgetUI
 import Qt.labs.qmlmodels
 import org.kde.kirigami as Kirigami
 import org.kde.kcmutils as KCM
@@ -23,6 +25,14 @@ KCM.SimpleKCM {
     property alias cfg_reloadIntervalMin: reloadIntervalMin.value
     property string cfg_places
     property alias cfg_debugLogging: debugLogging.checked
+    property alias cfg_locationUseGeoclue: useGeoclueCheck.checked
+    property alias cfg_locationUseWifi: useWifiCheck.checked
+    property alias cfg_locationUseIp: useIpCheck.checked
+    property alias cfg_locationWifiServiceUrl: wifiServiceUrlField.text
+    property alias cfg_locationGoogleApiKey: googleKeyField.text
+    property alias cfg_locationRefreshMin: locationRefreshSpin.value
+    property string cfg_knownLocations: "[]"
+    property var knownLocationsList: LocationEngine.parseKnownLocations(cfg_knownLocations)
     property double defaultFontPixelSize: Kirigami.Theme.defaultFont.pixelSize
     property bool env_QML_XHR_ALLOW_FILE_READ: plasmoid.configuration.qml_XHR_ALLOW_FILE_READ
     property bool textColorLight: ((Kirigami.Theme.textColor.r + Kirigami.Theme.textColor.g + Kirigami.Theme.textColor.b) / 3) > 0.5
@@ -46,10 +56,50 @@ KCM.SimpleKCM {
                 isCurrentLocation: (placeObj.isCurrentLocation !== undefined) ? placeObj.isCurrentLocation : false,
             })
         })
-        let timezoneArray = TZData.TZData.sort(dynamicSort("displayName"))
+        let timezoneArray = TZData.TZData.slice().sort(dynamicSort("displayName"))  // copy: never re-order the shared table
         timezoneArray.forEach(function (tz) {
             timezoneDataModel.append({displayName: tz.displayName.replace(/_/gi, " "), id: tz.id});
         })
+    }
+
+    function currentLocationRow() {
+        // placesModel.rowCount is referenced so bindings re-evaluate.
+        for (var r = 0; r < placesModel.rowCount; r++) {
+            if (placesModel.getRow(r).isCurrentLocation === true) {
+                return r
+            }
+        }
+        return -1
+    }
+
+    // Puts a detection result into the "Current location" row (adding the
+    // row if needed). Saved with the rest of the page on Apply.
+    function applyDetectedLocation(fix) {
+        if (!fix) {
+            detectStatusLabel.text = i18n("Could not determine your location. Add your town manually above, or check the sources below.")
+            return
+        }
+        var row = currentLocationRow()
+        var providerId = (row >= 0 && placesModel.getRow(row).providerId === "metno") ? "metno" : "om"
+        var tzId = (fix.timezoneID !== undefined && fix.timezoneID >= 0) ? fix.timezoneID : LocationEngine.findTimezoneId(TZData.TZData, fix.timezone)
+        var entry = {
+            providerId: providerId,
+            placeIdentifier: LocationEngine.makePlaceIdentifier(providerId, fix.latitude, fix.longitude, fix.altitude || 0),
+            placeAlias: fix.name || LocationEngine.fallbackName(fix),
+            timezoneID: tzId,
+            isCurrentLocation: true
+        }
+        if (row >= 0) {
+            placesModel.setRow(row, entry)
+        } else {
+            placesModel.appendRow(entry)
+        }
+        placesModelChanged()
+        var acc = LocationEngine.formatAccuracy(fix.accuracy)
+        detectStatusLabel.text = i18n("Found: %1", entry.placeAlias) + (fix.source !== "known" && acc ? " (" + acc + ")" : "") +
+                (LocationEngine.confidenceLevel(fix.accuracy) === "low" && fix.source !== "known"
+                 ? " - " + i18n("approximate; use “Set location…” in the widget to correct and remember it")
+                 : "")
     }
 
     function dynamicSort(property) {
@@ -320,7 +370,7 @@ KCM.SimpleKCM {
                                 text: display
                                 color: Kirigami.Theme.textColor
                                 font.family: Kirigami.Theme.defaultFont.family
-                                font.pixelSize: 0
+                                font.pixelSize: defaultFontPixelSize
                                 verticalAlignment: Text.AlignVCenter
                                 clip: false
                             }
@@ -330,11 +380,24 @@ KCM.SimpleKCM {
                         column: 1
                         delegate: Rectangle {
                             color: (row % 2) === 0 ? backgroundColor : alternateBackgroundColor
+                            property bool isAuto: placesModel.rows[row] !== undefined && placesModel.rows[row].isCurrentLocation === true
+                            Kirigami.Icon {
+                                id: autoIcon
+                                visible: parent.isAuto
+                                source: "find-location"
+                                width: visible ? Kirigami.Units.iconSizes.small : 0
+                                height: Kirigami.Units.iconSizes.small
+                                anchors.left: parent.left
+                                anchors.leftMargin: Kirigami.Units.smallSpacing
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
                             Text {
                                 anchors.fill: parent
-                                anchors.leftMargin: Kirigami.Units.smallSpacing
+                                anchors.leftMargin: Kirigami.Units.smallSpacing * 2 + autoIcon.width
                                 anchors.rightMargin: Kirigami.Units.smallSpacing
-                                text: display
+                                text: parent.isAuto
+                                      ? i18n("Current location") + (display ? " — " + display : " — " + i18n("not detected yet"))
+                                      : display
                                 color: Kirigami.Theme.textColor
                                 font.family: Kirigami.Theme.defaultFont.family
                                 font.pixelSize: defaultFontPixelSize
@@ -421,8 +484,14 @@ KCM.SimpleKCM {
                                 // Layout.rightMargin: Kirigami.Units.smallSpacing
                                 Layout.topMargin: 1
                                 icon.name: 'entry-edit'
+                                // The automatic place is maintained by the widget.
+                                enabled: placesModel.rows[row] !== undefined && placesModel.rows[row].isCurrentLocation !== true
+                                ToolTip.text: enabled ? i18n("Edit") : i18n("Updated automatically - use “Detect now” below or “Set location…” in the widget")
+                                ToolTip.visible: hovered
+                                ToolTip.delay: Kirigami.Units.toolTipDelay
                                 MouseArea {
                                     anchors.fill: parent
+                                    enabled: parent.enabled
                                     onClicked: {
                                         let entry = placesModel.getRow(row)
                                         if (entry.providerId === "metno") {
@@ -546,77 +615,225 @@ KCM.SimpleKCM {
             }
         }
 
-        Row {
-            Item {
-                width: 2
-                height: Kirigami.Units.largeSpacing * 2
-            }
+        // ---- Automatic location ------------------------------------------
+        WidgetUI.LocationService {
+            id: configLocationService
+            useGeoclue: useGeoclueCheck.checked
+            useWifi: useWifiCheck.checked
+            useIp: useIpCheck.checked
+            wifiServiceUrl: wifiServiceUrlField.text
+            googleApiKey: googleKeyField.text
+            knownLocationsJson: cfg_knownLocations
+            onFinished: (fix, report) => generalConfigPage.applyDetectedLocation(fix)
+        }
 
+        Kirigami.Separator {
+            Layout.fillWidth: true
+            Layout.topMargin: Kirigami.Units.largeSpacing * 2
+            Layout.bottomMargin: Kirigami.Units.smallSpacing
+        }
+
+        Kirigami.Heading {
+            level: 4
+            text: i18n("Automatic location")
+        }
+        Label {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            opacity: 0.7
+            font: Kirigami.Theme.smallFont
+            text: i18n("The “Current location” place follows you. The best available source wins: Wi-Fi networks you saved, the system location service (GeoClue), a Wi-Fi lookup, and finally your IP address (only accurate to tens of km - mobile and CGNAT connections are often far off).")
+        }
+
+        RowLayout {
+            Layout.topMargin: Kirigami.Units.smallSpacing
+            spacing: Kirigami.Units.smallSpacing
             Button {
                 id: detectButton
                 icon.name: 'find-location'
-                text: i18n("Detect Current Location")
+                enabled: !configLocationService.busy
+                text: generalConfigPage.currentLocationRow() >= 0 ? i18n("Detect now") : i18n("Add “Current location”")
                 onClicked: {
-                    detectButton.enabled = false
-                    detectButton.text = i18n("Detecting...")
-                    Helper.detectLocationByIP(function(result) {
-                        if (result) {
-                            var displayName = result.city
-                            if (result.region) displayName += ", " + result.region
-                            if (result.country) displayName += ", " + result.country
-                            displayName += " (Current Location)"
-                            var tzId = -1
-                            var tzName = result.timezone || ""
-                            for (var i = 0; i < timezoneDataModel.count; i++) {
-                                var tzDisplay = timezoneDataModel.get(i).displayName.toLowerCase()
-                                if (tzDisplay.indexOf(tzName.toLowerCase().replace("_", " ")) !== -1) {
-                                    tzId = timezoneDataModel.get(i).id
-                                    break
-                                }
-                            }
-                            var placeIdentifier = "latitude=" + result.latitude + "&longitude=" + result.longitude + "&altitude=0"
-                            var foundExisting = -1
-                            for (var r = 0; r < placesModel.rowCount; r++) {
-                                if (placesModel.getRow(r).isCurrentLocation === true) {
-                                    foundExisting = r
-                                    break
-                                }
-                            }
-                            if (foundExisting >= 0) {
-                                placesModel.setRow(foundExisting, {
-                                    providerId: 'om',
-                                    placeIdentifier: placeIdentifier,
-                                    placeAlias: displayName,
-                                    timezoneID: tzId,
-                                    isCurrentLocation: true
-                                })
-                                detectStatusLabel.text = i18n("Location updated: ") + displayName
-                            } else {
-                                placesModel.appendRow({
-                                    providerId: 'om',
-                                    placeIdentifier: placeIdentifier,
-                                    placeAlias: displayName,
-                                    timezoneID: tzId,
-                                    isCurrentLocation: true
-                                })
-                                detectStatusLabel.text = i18n("Location detected: ") + displayName
-                            }
-                            placesModelChanged()
-                            detectStatusLabel.visible = true
-                        } else {
-                            detectStatusLabel.text = i18n("Detection failed. Check internet connection.")
-                            detectStatusLabel.visible = true
-                        }
-                        detectButton.enabled = true
-                        detectButton.text = i18n("Detect Current Location")
-                    })
+                    detectStatusLabel.text = ""
+                    configLocationService.detect({ force: true })
                 }
+            }
+            BusyIndicator {
+                running: configLocationService.busy
+                visible: running
+                Layout.preferredHeight: detectButton.height
+                Layout.preferredWidth: detectButton.height
             }
             Label {
                 id: detectStatusLabel
-                visible: false
-                anchors.verticalCenter: parent.verticalCenter
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
                 color: Kirigami.Theme.textColor
+            }
+        }
+
+        // Per-source report of the last detection
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: Kirigami.Units.largeSpacing
+            spacing: 2
+            visible: configLocationService.report.length > 0
+            Repeater {
+                model: configLocationService.report
+                delegate: RowLayout {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    spacing: Kirigami.Units.smallSpacing
+                    Kirigami.Icon {
+                        source: modelData.status === "ok" ? "dialog-ok-apply" : modelData.status === "fail" ? "dialog-error-symbolic" : modelData.status === "pending" ? "content-loading-symbolic" : "dialog-information-symbolic"
+                        Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                        Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                        opacity: modelData.status === "skipped" ? 0.4 : 1
+                    }
+                    Label {
+                        text: modelData.label
+                        opacity: modelData.status === "skipped" ? 0.6 : 1
+                    }
+                    Label {
+                        text: modelData.message
+                        opacity: 0.7
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
+                }
+            }
+        }
+
+        GridLayout {
+            columns: 2
+            Layout.topMargin: Kirigami.Units.smallSpacing
+            Layout.fillWidth: true
+            columnSpacing: Kirigami.Units.largeSpacing
+
+            Label { text: i18n("Sources:"); Layout.alignment: Qt.AlignRight | Qt.AlignTop }
+            ColumnLayout {
+                spacing: 0
+                CheckBox {
+                    id: useGeoclueCheck
+                    text: i18n("System location service (GeoClue: Wi-Fi, GPS, mobile network)")
+                }
+                CheckBox {
+                    id: useWifiCheck
+                    text: i18n("Wi-Fi lookup (sends nearby network IDs to the service below)")
+                }
+                CheckBox {
+                    id: useIpCheck
+                    text: i18n("IP address (approximate)")
+                }
+            }
+
+            Label { text: i18n("Wi-Fi service:"); Layout.alignment: Qt.AlignRight }
+            TextField {
+                id: wifiServiceUrlField
+                Layout.fillWidth: true
+                enabled: useWifiCheck.checked
+                placeholderText: LocationEngine.DEFAULT_WIFI_SERVICE_URL
+            }
+            Item { width: 1; height: 1 }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                opacity: 0.7
+                font: Kirigami.Theme.smallFont
+                text: i18n("Any Ichnaea-compatible API. Leave empty for beaconDB (free, community run). Used as a fallback when a Google key is set.")
+            }
+
+            Label { text: i18n("Google API key:"); Layout.alignment: Qt.AlignRight }
+            RowLayout {
+                Layout.fillWidth: true
+                TextField {
+                    id: googleKeyField
+                    Layout.fillWidth: true
+                    enabled: useWifiCheck.checked
+                    echoMode: showKeyButton.checked ? TextInput.Normal : TextInput.Password
+                    placeholderText: i18n("Optional - enables Google-level accuracy")
+                    inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhSensitiveData
+                }
+                Button {
+                    id: showKeyButton
+                    checkable: true
+                    icon.name: checked ? "password-show-off" : "password-show-on"
+                    display: AbstractButton.IconOnly
+                    text: i18n("Show key")
+                    ToolTip.text: text
+                    ToolTip.visible: hovered
+                }
+                Button {
+                    icon.name: "internet-services"
+                    text: i18n("Get a key…")
+                    onClicked: Qt.openUrlExternally("https://console.cloud.google.com/apis/library/geolocation.googleapis.com")
+                }
+            }
+            Item { width: 1; height: 1 }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                opacity: 0.7
+                font: Kirigami.Theme.smallFont
+                text: i18n("Uses the same Wi-Fi database as Google Maps and Chrome, which knows almost every network. Enable the Geolocation API in a Google Cloud project, create an API key restricted to it, and paste it here. Free up to 10,000 lookups a month; the widget only looks up when the nearby networks change (typically a few times a day). Press “Detect now” to test the key.")
+            }
+
+            Label { text: i18n("Re-check every:"); Layout.alignment: Qt.AlignRight }
+            RowLayout {
+                SpinBox {
+                    id: locationRefreshSpin
+                    from: 0
+                    to: 240
+                    stepSize: 5
+                }
+                Label {
+                    text: locationRefreshSpin.value === 0 ? i18n("only at start-up and on demand") : i18nc("Abbreviation for minutes", "min")
+                }
+            }
+        }
+
+        Label {
+            Layout.topMargin: Kirigami.Units.largeSpacing
+            text: i18n("Saved Wi-Fi locations")
+            font.weight: Font.DemiBold
+        }
+        Label {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            opacity: 0.7
+            font: Kirigami.Theme.smallFont
+            text: generalConfigPage.knownLocationsList.length === 0
+                  ? i18n("None yet. In the widget, click “Set location…” next to the place name and keep “Remember for this Wi-Fi network” checked - the location is then recognised instantly whenever those networks are nearby, without any internet lookup.")
+                  : i18n("Recognised instantly whenever these networks are nearby.")
+        }
+        Repeater {
+            model: generalConfigPage.knownLocationsList
+            delegate: RowLayout {
+                required property var modelData
+                Layout.fillWidth: true
+                Layout.leftMargin: Kirigami.Units.largeSpacing
+                Kirigami.Icon {
+                    source: "network-wireless"
+                    Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                    Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                }
+                Label {
+                    text: modelData.name
+                    font.weight: Font.DemiBold
+                }
+                Label {
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                    opacity: 0.7
+                    text: (modelData.ssid ? "“" + modelData.ssid + "” · " : "") +
+                          i18np("%1 network", "%1 networks", (modelData.bssids || []).length) +
+                          " · " + Number(modelData.latitude).toFixed(3) + ", " + Number(modelData.longitude).toFixed(3)
+                }
+                Button {
+                    icon.name: "edit-delete"
+                    text: i18n("Forget")
+                    onClicked: generalConfigPage.cfg_knownLocations = JSON.stringify(LocationEngine.forgetKnownLocation(generalConfigPage.knownLocationsList, modelData.id))
+                }
             }
         }
 
@@ -737,6 +954,178 @@ KCM.SimpleKCM {
             visible: false
         }
 
+        Item {
+            id:footerText
+            // Part of the column now (it used to anchor to an item in another
+            // parent, which Qt ignored, so the credits could overlap settings).
+            Layout.fillWidth: true
+            Layout.topMargin: Kirigami.Units.largeSpacing * 2
+            implicitHeight: versionNumber.implicitHeight + attributionIcons.implicitHeight + attribution1.implicitHeight +
+                            attribution2.implicitHeight + attribution3.implicitHeight + attributionOm.implicitHeight + 12
+
+            // Rectangle {
+            //     anchors.fill: parent
+            //     // anchors.top:
+            // }
+
+            Label {
+                id: versionNumber
+                anchors.bottom: attributionIcons.top
+                anchors.bottomMargin: 2
+                font: Kirigami.Theme.smallFont
+                text: i18n("Plasmoid version") + ": " + (plasmoid.metaData ? plasmoid.metaData.version : "")
+                MouseArea {
+                    cursorShape: Qt.PointingHandCursor
+                    anchors.fill: versionNumber
+
+                    hoverEnabled: true
+
+                    onClicked: {
+                        Qt.openUrlExternally('https://github.com/Satyam709/weather-widget-enhanced')
+                    }
+
+                    onEntered: {
+                        versionNumber.font.underline = true
+                    }
+
+                    onExited: {
+                        versionNumber.font.underline = false
+                    }
+                }
+            }
+
+            Label {
+                id: attributionIcons
+                anchors.bottom: attribution1.top
+                anchors.bottomMargin: 2
+                font: Kirigami.Theme.smallFont
+                text: i18n("Weather icons created by Erik Flowers")
+                MouseArea {
+                    cursorShape: Qt.PointingHandCursor
+                    anchors.fill: attributionIcons
+
+                    hoverEnabled: true
+
+                    onClicked: {
+                        Qt.openUrlExternally('https://erikflowers.github.io/weather-icons/')
+                    }
+
+                    onEntered: {
+                        attributionIcons.font.underline = true
+                    }
+
+                    onExited: {
+                        attributionIcons.font.underline = false
+                    }
+                }
+            }
+
+            Label {
+                id: attribution1
+                anchors.bottom: attribution2.top
+                anchors.bottomMargin: 2
+                font: Kirigami.Theme.smallFont
+                text: i18n("Met.no forecast data provided by The Norwegian Meteorological Institute")
+                MouseArea {
+                    cursorShape: Qt.PointingHandCursor
+                    anchors.fill: attribution1
+
+                    hoverEnabled: true
+
+                    onClicked: {
+                        Qt.openUrlExternally('https://www.met.no/en/About-us')
+                    }
+
+                    onEntered: {
+                        attribution1.font.underline = true
+                    }
+
+                    onExited: {
+                        attribution1.font.underline = false
+                    }
+                }
+            }
+
+            Label {
+                id: attribution2
+                anchors.bottom: attribution3.top
+                anchors.bottomMargin: 2
+                font: Kirigami.Theme.smallFont
+                text: i18n("Sunrise/sunset data provided by Sunrise - Sunset")
+                MouseArea {
+                    cursorShape: Qt.PointingHandCursor
+                    anchors.fill: attribution2
+
+                    hoverEnabled: true
+
+                    onClicked: {
+                        Qt.openUrlExternally('https://sunrise-sunset.org/about')
+                    }
+
+                    onEntered: {
+                        attribution2.font.underline = true
+                    }
+
+                    onExited: {
+                        attribution2.font.underline = false
+                    }
+                }
+            }
+
+            Label {
+                id: attribution3
+                anchors.bottom: attributionOm.top
+                anchors.bottomMargin: 2
+                font: Kirigami.Theme.smallFont
+                text: i18n("OWM forecast data provided by OpenWeather")
+                MouseArea {
+                    cursorShape: Qt.PointingHandCursor
+                    anchors.fill: attribution3
+
+                    hoverEnabled: true
+
+                    onClicked: {
+                        Qt.openUrlExternally('https://openweathermap.org/about-us')
+                    }
+
+                    onEntered: {
+                        attribution3.font.underline = true
+                    }
+
+                    onExited: {
+                        attribution3.font.underline = false
+                    }
+                }
+            }
+
+            Label {
+                id: attributionOm
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 2
+                font: Kirigami.Theme.smallFont
+                text: i18n("OM forecast data provided by Open-Meteo")
+                MouseArea {
+                    cursorShape: Qt.PointingHandCursor
+                    anchors.fill: attributionOm
+
+                    hoverEnabled: true
+
+                    onClicked: {
+                        Qt.openUrlExternally('https://open-meteo.com/')
+                    }
+
+                    onEntered: {
+                        attributionOm.font.underline = true
+                    }
+
+                    onExited: {
+                        attributionOm.font.underline = false
+                    }
+                }
+            }
+
+        }
+
     }
 
     // Item {
@@ -746,176 +1135,7 @@ KCM.SimpleKCM {
     //     // Layout.rowSpan: 3
     // }
 
-    Item {
-        id:footerText
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: -8 //-6
 
-        anchors.top: reloadItemNote.bottom //rhsColumn
-        anchors.topMargin: Kirigami.Units.largeSpacing// * 4
-
-        // Rectangle {
-        //     anchors.fill: parent
-        //     // anchors.top:
-        // }
-
-        Label {
-            id: versionNumber
-            anchors.bottom: attributionIcons.top
-            anchors.bottomMargin: 2
-            font: Kirigami.Theme.smallFont
-            text: i18n("Plasmoid version") + ": " + plasmoid.metaData.version
-            MouseArea {
-                cursorShape: Qt.PointingHandCursor
-                anchors.fill: versionNumber
-
-                hoverEnabled: true
-
-                onClicked: {
-                    Qt.openUrlExternally('https://github.com/Satyam709/weather-widget-enhanced')
-                }
-
-                onEntered: {
-                    versionNumber.font.underline = true
-                }
-
-                onExited: {
-                    versionNumber.font.underline = false
-                }
-            }
-        }
-
-        Label {
-            id: attributionIcons
-            anchors.bottom: attribution1.top
-            anchors.bottomMargin: 2
-            font: Kirigami.Theme.smallFont
-            text: i18n("Weather icons created by Erik Flowers")
-            MouseArea {
-                cursorShape: Qt.PointingHandCursor
-                anchors.fill: attributionIcons
-
-                hoverEnabled: true
-
-                onClicked: {
-                    Qt.openUrlExternally('https://erikflowers.github.io/weather-icons/')
-                }
-
-                onEntered: {
-                    attributionIcons.font.underline = true
-                }
-
-                onExited: {
-                    attributionIcons.font.underline = false
-                }
-            }
-        }
-
-        Label {
-            id: attribution1
-            anchors.bottom: attribution2.top
-            anchors.bottomMargin: 2
-            font: Kirigami.Theme.smallFont
-            text: i18n("Met.no forecast data provided by The Norwegian Meteorological Institute")
-            MouseArea {
-                cursorShape: Qt.PointingHandCursor
-                anchors.fill: attribution1
-
-                hoverEnabled: true
-
-                onClicked: {
-                    Qt.openUrlExternally('https://www.met.no/en/About-us')
-                }
-
-                onEntered: {
-                    attribution1.font.underline = true
-                }
-
-                onExited: {
-                    attribution1.font.underline = false
-                }
-            }
-        }
-
-        Label {
-            id: attribution2
-            anchors.bottom: attribution3.top
-            anchors.bottomMargin: 2
-            font: Kirigami.Theme.smallFont
-            text: i18n("Sunrise/sunset data provided by Sunrise - Sunset")
-            MouseArea {
-                cursorShape: Qt.PointingHandCursor
-                anchors.fill: attribution2
-
-                hoverEnabled: true
-
-                onClicked: {
-                    Qt.openUrlExternally('https://sunrise-sunset.org/about')
-                }
-
-                onEntered: {
-                    attribution2.font.underline = true
-                }
-
-                onExited: {
-                    attribution2.font.underline = false
-                }
-            }
-        }
-
-        Label {
-            id: attribution3
-            anchors.bottom: attributionOm.top
-            anchors.bottomMargin: 2
-            font: Kirigami.Theme.smallFont
-            text: i18n("OWM forecast data provided by OpenWeather")
-            MouseArea {
-                cursorShape: Qt.PointingHandCursor
-                anchors.fill: attribution3
-
-                hoverEnabled: true
-
-                onClicked: {
-                    Qt.openUrlExternally('https://openweathermap.org/about-us')
-                }
-
-                onEntered: {
-                    attribution3.font.underline = true
-                }
-
-                onExited: {
-                    attribution3.font.underline = false
-                }
-            }
-        }
-
-        Label {
-            id: attributionOm
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 2
-            font: Kirigami.Theme.smallFont
-            text: i18n("OM forecast data provided by Open-Meteo")
-            MouseArea {
-                cursorShape: Qt.PointingHandCursor
-                anchors.fill: attributionOm
-
-                hoverEnabled: true
-
-                onClicked: {
-                    Qt.openUrlExternally('https://open-meteo.com/')
-                }
-
-                onEntered: {
-                    attributionOm.font.underline = true
-                }
-
-                onExited: {
-                    attributionOm.font.underline = false
-                }
-            }
-        }
-
-    }
 
     // changePlaceAliasDialog
     // Dialog {

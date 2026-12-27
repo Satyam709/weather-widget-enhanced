@@ -40,6 +40,9 @@ Item {
     }
 
     function loadDataFromInternet(successCallback, failureCallback, locationObject) {
+        // Note: do not declare a nested function named failureCallback here -
+        // it would shadow this parameter (that bug hid every download failure).
+        var reportFailure = failureCallback
 
         dbgprint2("loadDataFromInternet: " + currentPlace.alias)
 
@@ -61,7 +64,7 @@ Item {
             TZURL = Qt.resolvedUrl('../../code/weather/sun.json')
         }
         dbgprint("Downloading Sunrise / Sunset Data from: " + TZURL)
-        var xhr1 = DataLoader.fetchJsonFromInternet(TZURL, successSRAS, failureCallback)
+        var xhr1 = DataLoader.fetchJsonFromInternet(TZURL, successSRASSafe, onFailure)
         return [xhr1]
 
         function successWeather(jsonString) {
@@ -326,14 +329,32 @@ Item {
                 weatherURL = Qt.resolvedUrl('../../code/weather/weather.json')
             }
             dbgprint("Downloading Weather Data from: " + weatherURL)
-            var xhr2 = DataLoader.fetchJsonFromInternet(weatherURL, successWeather, failureCallback)
+            var xhr2 = DataLoader.fetchJsonFromInternet(weatherURL, successWeatherSafe, onFailure)
         }
 
-        function failureCallback() {
-            dbgprint("DOH!")
-            currentWeatherModel = emptyWeatherModel()
-            // loadingData.loadingDatainProgress=false
+        // Parsing errors (unexpected API answers) are reported as failures
+        // instead of throwing and leaving the widget stuck in "loading".
+        function successWeatherSafe(jsonString) {
+            try {
+                successWeather(jsonString)
+            } catch (e) {
+                console.warn("[weatherWidget] could not parse weather data: " + e)
+                onFailure(i18n("Could not read the weather data"))
+            }
+        }
+        function successSRASSafe(jsonString) {
+            try {
+                successSRAS(jsonString)
+            } catch (e) {
+                console.warn("[weatherWidget] could not parse sunrise data: " + e)
+                onFailure(i18n("Could not read the weather data"))
+            }
+        }
+        function onFailure(message) {
+            dbgprint("weather download failed: " + message)
+            // Keep showing the previous data; main.qml schedules a retry.
             main.loadingDataComplete = true
+            reportFailure(message)
         }
 
         function loadCompleted() {
