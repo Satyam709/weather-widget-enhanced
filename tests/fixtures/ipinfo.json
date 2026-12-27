@@ -1,0 +1,11 @@
+{
+ "ip": "203.0.113.7",
+ "city": "Leipzig",
+ "region": "Saxony",
+ "country": "DE",
+ "loc": "51.3397,12.3731",
+ "org": "Example ISP",
+ "postal": "04109",
+ "timezone": "Europe/Berlin",
+ "readme": "https://ipinfo.io/missingauth"
+}

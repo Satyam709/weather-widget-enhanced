@@ -1,0 +1,48 @@
+{
+ "latitude": 52.4986,
+ "lookupSource": "coordinates",
+ "longitude": 13.403,
+ "localityLanguageRequested": "en",
+ "continent": "Europe",
+ "continentCode": "EU",
+ "countryName": "Germany",
+ "countryCode": "DE",
+ "principalSubdivision": "Berlin",
+ "principalSubdivisionCode": "DE-BE",
+ "city": "Berlin",
+ "locality": "Kreuzberg",
+ "postcode": "10969",
+ "plusCode": "9F4MFCX3+C6",
+ "localityInfo": {
+  "administrative": [
+   {
+    "name": "Germany",
+    "description": "country in central Europe",
+    "isoName": "Germany",
+    "order": 4,
+    "adminLevel": 2,
+    "isoCode": "DE",
+    "wikidataId": "Q183",
+    "geonameId": 2921044
+   },
+   {
+    "name": "Berlin",
+    "description": "federated state, capital and largest city of Germany",
+    "order": 6,
+    "adminLevel": 4,
+    "wikidataId": "Q64",
+    "geonameId": 2950159
+   },
+   {
+    "name": "Berlin",
+    "description": "federated state, capital and largest city of Germany",
+    "isoName": "Berlin",
+    "order": 7,
+    "adminLevel": 4,
+    "isoCode": "DE-BE",
+    "wikidataId": "Q64",
+    "geonameId": 2950157
+   }
+  ]
+ }
+}

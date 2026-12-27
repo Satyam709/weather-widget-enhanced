@@ -2,21 +2,24 @@
     "KPlugin": {
         "Authors": [
             {
+                "Name": "Satyam709 (Enhanced edition)"
+            },
+            {
                 "Email": "tully.turk@proton.me",
                 "Name": "Tully Turk, Kate Buckley, Martin Kotelnik"
             }
         ],
-        "Name": "Weather Widget Plus",
-        "Name[cs]": "Weather Widget Plus",
-        "Name[de]": "Weather Widget Plus",
-        "Name[nb]": "Weather Widget Plus",
+        "Name": "Weather Widget Enhanced",
+        "Name[cs]": "Weather Widget Enhanced",
+        "Name[de]": "Weather Widget Enhanced",
+        "Name[nb]": "Weather Widget Enhanced",
         "Name[es]": "Widget de Clima Plus",
         "Name[ca_ES]": "Widget de Clima Plus",
         "Name[nl]": "Weerwidget Plus",
         "Name[ru]": "Виджет погоды плюс",
-        "Name[sv]": "Weather Widget Plus",
+        "Name[sv]": "Weather Widget Enhanced",
         "Category": "Environment and Weather",
-        "Description": "Plasmoid showing weather information",
+        "Description": "Weather with a meteogram, a 7-day forecast and precise automatic location (Wi-Fi, GPS, IP)",
         "Description[es]": "Plasmoide que muestra información meteorológica",
         "Description[ca_ES]": "Plasmoid que mostra informació meteorológica",
         "Description[cs]": "Widget pro předpověď počasí",
@@ -28,7 +31,7 @@
         "Description[zh_CN]": "添加 Open Weather Map",
         "Icon": "weather-clouds",
         "Id": "weather.widget.plus.enhanced",
-        "Version": "4.7.1",
+        "Version": "4.8.0",
         "License": "GPL-2.0+",
         "Website": "https://github.com/Satyam709/weather-widget-enhanced"
     },

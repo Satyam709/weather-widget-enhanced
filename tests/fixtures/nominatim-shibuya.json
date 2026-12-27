@@ -1,0 +1,30 @@
+{
+    "place_id": 266058713,
+    "licence": "Data \u00a9 OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+    "osm_type": "relation",
+    "osm_id": 17022581,
+    "lat": "35.6593786",
+    "lon": "139.6987796",
+    "category": "boundary",
+    "type": "administrative",
+    "place_rank": 22,
+    "importance": 0.10675260166323336,
+    "addresstype": "neighbourhood",
+    "name": "D\u014dgenzaka 2",
+    "display_name": "D\u014dgenzaka 2, D\u014dgenzaka, Shibuya, Tokyo, 150-0043, Japan",
+    "address": {
+        "neighbourhood": "D\u014dgenzaka 2",
+        "quarter": "D\u014dgenzaka",
+        "city": "Shibuya",
+        "ISO3166-2-lvl4": "JP-13",
+        "postcode": "150-0043",
+        "country": "Japan",
+        "country_code": "jp"
+    },
+    "boundingbox": [
+        "35.6575164",
+        "35.6612073",
+        "139.6954221",
+        "139.7011462"
+    ]
+}

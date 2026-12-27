@@ -37,7 +37,7 @@ Item {
     property int nextDaysVerticalMargin: defaultFontPixelSize
     property int hourLegendMargin: defaultFontPixelSize * 2 + 4 //+ 2
     property double nextDayItemWidth: (meteogram2.width / nextDaysCount) - nextDayItemSpacing - hourLegend.width / nextDaysCount
-    property int headingHeight: defaultFontPixelSize * 2
+    property int headingHeight: Math.max(defaultFontPixelSize * 2, locationHeader.implicitHeight + Kirigami.Units.smallSpacing)
     property double hourLegendBottomMargin: defaultFontPixelSize * 0.2
     property string fullRepresentationAlias: main.fullRepresentationAlias
     property bool weeklyForecastVisible: plasmoid.configuration.weeklyForecastVisible
@@ -57,133 +57,20 @@ Item {
     // Layout.preferredWidth: imageWidth
     // Layout.preferredHeight: headingHeight + imageHeight + footerHeight + nextDaysHeight + 14 + 56 //36 69
 
-    onFullRepresentationAliasChanged: {
-
-        // for(const [key,value] of Object.entries(currentPlace)) { console.log(`  ${key}: ${value}`) }
-        var t = main.fullRepresentationAlias
-
-        switch (main.timezoneType) {
-            case 0:
-                t += " (" + getLocalTimeZone()+ ")"
-                break
-            case 1:
-                t += " (" + i18n("UTC") + ")"
-                break
-            case 2:
-                if (main.currentPlace.timezoneShortName === "") {
-                    main.currentPlace.timezoneShortName = "unknown"
-                }
-                t += " (" +  main.currentPlace.timezoneShortName + ")"
-                break
-            default:
-                t += " (" + "TBA" + ")"
-                break
-        }
-        currentLocationText.text = t
-    }
-
-    RowLayout {
-        id: locationRow
+    LocationHeader {
+        id: locationHeader
         anchors.left: parent.left
-        anchors.top: parent.top
-
-    PlasmaComponents.Label {
-        id: currentLocationText
-        verticalAlignment: Text.AlignTop
-
-        text: ""
-        Component.onCompleted: {
-            dbgprint2("FullRepresentation")
-            dbgprint((main.currentPlace.alias))
-            dbgprint2(currentLocationText.text)
-            nextDaysCount = nextDaysModel.count
-        }
-    }
-
-    PlasmaComponents.ToolButton {
-        id: refreshLocationButton
-        visible: main.currentPlaceIsDetected
-        icon.name: "view-refresh"
-        text: qsTr("Re-detect location")
-        display: PlasmaComponents.AbstractButton.IconOnly
-        Layout.alignment: Qt.AlignVCenter
-        onClicked: {
-            main.setNextPlace(true)
-        }
-        PlasmaComponents.ToolTip {
-            text: qsTr("Re-detect your current location")
-        }
-    }
-
-    }
-
-    PlasmaComponents.Label {
-        id: nextLocationText
-
         anchors.right: parent.right
         anchors.top: parent.top
-        verticalAlignment: Text.AlignTop
-        visible: (placesCount > 1)
-        color: Kirigami.Theme.textColor
-        text: i18n("Next Location") + " >>"
-    }
-
-    MouseArea {
-        cursorShape: (nextLocationText.visible) ? Qt.PointingHandCursor : Qt.ArrowCursor
-        anchors.fill: nextLocationText
-
-        hoverEnabled: nextLocationText.visible
-        enabled: nextLocationText.visible
-
-        onClicked: {
-            dbgprint('clicked next location')
-            main.setNextPlace(false,"+")
-        }
-
-        onEntered: {
-            nextLocationText.font.underline = true
-        }
-
-        onExited: {
-            nextLocationText.font.underline = false
-        }
-    }
-
-    PlasmaComponents.Label {
-        id: prevLocationText
-
-        anchors.right: nextLocationText.left
-        anchors.top: nextLocationText.top
-        anchors.rightMargin: 15
-        verticalAlignment: Text.AlignTop
-        visible: (placesCount > 1)
-        color: Kirigami.Theme.textColor
-        text: "<< " + i18n("Previous Location")
-    }
-
-    MouseArea {
-        cursorShape: (prevLocationText.visible) ? Qt.PointingHandCursor : Qt.ArrowCursor
-        anchors.fill: prevLocationText
-
-        hoverEnabled: prevLocationText.visible
-        enabled: prevLocationText.visible
-
-        onClicked: {
-            dbgprint('clicked previous location')
-            main.setNextPlace(false,"-")
-        }
-
-        onEntered: {
-            prevLocationText.font.underline = true
-        }
-
-        onExited: {
-            prevLocationText.font.underline = false
+        onPickLocationRequested: locationPicker.open()
+        Component.onCompleted: {
+            nextDaysCount = nextDaysModel.count
         }
     }
 
     Meteogram {
         id: meteogram2
+        visible: !statusPlaceholder.visible
         anchors.top: parent.top
         anchors.topMargin: headingHeight
         anchors.left: parent.left
@@ -198,9 +85,19 @@ Item {
         // implicitHeight: 300
     }
 
+    StatusPlaceholder {
+        id: statusPlaceholder
+        anchors.top: parent.top
+        anchors.topMargin: headingHeight
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: creditText.top
+        onPickLocationRequested: locationPicker.open()
+    }
+
     ListView {
         id: nextDaysView
-        visible: weeklyForecastVisible
+        visible: weeklyForecastVisible && !statusPlaceholder.visible
         // anchors.top: meteogram2.bottom
         // anchors.topMargin: 42
         anchors.bottom: fullRepresentation.bottom
@@ -227,7 +124,7 @@ Item {
 
     Column {
         id: hourLegend
-        visible: weeklyForecastVisible
+        visible: weeklyForecastVisible && !statusPlaceholder.visible
         anchors.top: nextDaysView.top
         anchors.topMargin: 18
         anchors.bottom: parent.bottom
@@ -287,7 +184,7 @@ Item {
         anchors.left: parent.left
         anchors.bottom: parent.bottom
 
-        width: lastReloadedTextComponent.contentWidth
+        width: Math.min(lastReloadedTextComponent.implicitWidth, fullRepresentation.width - creditText.implicitWidth - Kirigami.Units.largeSpacing)
         height: lastReloadedTextComponent.contentHeight
 
         hoverEnabled: true
@@ -297,9 +194,15 @@ Item {
             id: lastReloadedTextComponent
             anchors.left: parent.left
             anchors.bottom: parent.bottom
+            width: parent.width
+            elide: Text.ElideRight
             verticalAlignment: Text.AlignBottom
 
-            text: lastReloadedText
+            // After a failed update keep the old forecast but say so.
+            text: (main.loadingError && main.meteogramModelCount > 0)
+                  ? "\u26a0 " + i18n("Update failed (%1) · %2", main.loadingErrorText, lastReloadedText)
+                  : lastReloadedText
+            color: (main.loadingError && main.meteogramModelCount > 0) ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.textColor
         }
 
         PlasmaComponents.Label {
@@ -323,7 +226,7 @@ Item {
         }
 
         onClicked: {
-            main.loadDataFromInternet()
+            main.retryNow()
         }
     }
 
@@ -355,5 +258,11 @@ Item {
         onExited: {
             creditText.font.underline = false
         }
+    }
+
+    LocationPicker {
+        id: locationPicker
+        anchors.fill: parent
+        z: 100
     }
 }

@@ -1,0 +1,28 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  unit:
+    name: Unit tests (Node)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tests/unit/*.test.js
+
+  package:
+    name: Build .plasmoid
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y zip unzip
+      - run: scripts/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: weather-widget-enhanced
+          path: dist/weather-widget-enhanced.plasmoid

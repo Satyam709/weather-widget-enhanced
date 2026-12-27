@@ -1,58 +1,48 @@
-.import "./timezoneData.js" as TZData
-.import "./placesearch-helpers.js" as LocSearch
+.import "./location-engine.js" as LocationEngine
 
-function getPlacesArray() {
-    var cfgPlaces = plasmoid.configuration.places
-    return JSON.parse(cfgPlaces)
+// Parses the "places" config string. Never throws: a corrupt or empty value
+// yields an empty list instead of breaking the whole widget.
+function parsePlaces(cfgPlaces) {
+    var list
+    try {
+        list = JSON.parse(cfgPlaces || "[]")
+    } catch (e) {
+        return []
+    }
+    if (!Array.isArray(list)) {
+        return []
+    }
+    return list.filter(function (p) {
+        return p && typeof p === "object" && typeof p.providerId === "string"
+    }).map(function (p) {
+        if (p.placeIdentifier === undefined || p.placeIdentifier === null) p.placeIdentifier = ""
+        if (p.placeAlias === undefined || p.placeAlias === null) p.placeAlias = ""
+        if (p.timezoneID === undefined || p.timezoneID === null || p.timezoneID === "") {
+            p.timezoneID = -1
+        } else {
+            p.timezoneID = parseInt(p.timezoneID)
+            if (isNaN(p.timezoneID)) p.timezoneID = -1
+        }
+        p.isCurrentLocation = (p.isCurrentLocation === true)
+        return p
+    })
 }
 
-function detectCurrentLocation(callback) {
-    try {
-        var tzAbbr = ""
-        if (typeof dataSource !== 'undefined' && dataSource.data["Local"]) {
-            tzAbbr = dataSource.data["Local"]["Timezone Abbreviation"] || ""
-        }
-        if (tzAbbr.length === 0) {
-            fallbackToIPDetection(callback)
-            return
-        }
-        var tzIndex = -1
-        if (typeof TZData !== 'undefined' && TZData.TZData) {
-            for (var i = 0; i < TZData.TZData.length; i++) {
-                if (TZData.TZData[i].TZName === tzAbbr || TZData.TZData[i].DSTName === tzAbbr) {
-                    tzIndex = i
-                    break
-                }
-            }
-        }
-        if (tzIndex >= 0) {
-            callback({
-                city: tzAbbr,
-                timezoneID: tzIndex,
-                fromDataEngine: true
-            })
-            return
-        }
-        fallbackToIPDetection(callback)
-    } catch (e) {
-        fallbackToIPDetection(callback)
+function getPlacesArray() {
+    return parsePlaces(plasmoid.configuration.places)
+}
+
+// A current-location place without coordinates yet (just added).
+function newCurrentLocationPlace(providerId) {
+    return {
+        providerId: providerId === "metno" ? "metno" : "om",
+        placeIdentifier: "",
+        placeAlias: "",
+        timezoneID: -1,
+        isCurrentLocation: true
     }
 }
 
-function fallbackToIPDetection(callback) {
-    LocSearch.detectLocationByIP(function(result) {
-        if (result) {
-            callback({
-                city: result.city || result.region || "Current Location",
-                region: result.region,
-                country: result.country,
-                latitude: result.latitude,
-                longitude: result.longitude,
-                timezone: result.timezone,
-                fromIP: true
-            })
-        } else {
-            callback(null)
-        }
-    })
+function placeHasCoordinates(place) {
+    return !!place && LocationEngine.parsePlaceIdentifier(place.placeIdentifier) !== null
 }

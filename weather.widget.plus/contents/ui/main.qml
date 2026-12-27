@@ -29,7 +29,7 @@ import "../code/config-utils.js" as ConfigUtils
 import "../code/icons.js" as IconTools
 import "../code/unit-utils.js" as UnitUtils
 import "../code/timezoneData.js" as TZ
-import "../code/placesearch-helpers.js" as LocationHelper
+import "../code/location-engine.js" as LocationEngine
 
 PlasmoidItem {
     id: main
@@ -58,7 +58,32 @@ PlasmoidItem {
     OpenWeatherMap {
         id: owmProvider
     }
+    LocationService {
+        id: locationService
+        useGeoclue: plasmoid.configuration.locationUseGeoclue
+        useWifi: plasmoid.configuration.locationUseWifi
+        useIp: plasmoid.configuration.locationUseIp
+        wifiServiceUrl: plasmoid.configuration.locationWifiServiceUrl
+        googleApiKey: plasmoid.configuration.locationGoogleApiKey
+        knownLocationsJson: plasmoid.configuration.knownLocations
+        onFinished: (fix, report) => main.onLocationDetected(fix, report)
+    }
     property bool loadingDataComplete: false
+
+    // Automatic location state (for the "current location" place)
+    readonly property int meteogramModelCount: meteogramModel.count
+    property var locationFix: null          // fix in use: {source, latitude, longitude, accuracy, name, timestamp, ...}
+    property var locationReport: []         // per-source diagnostics of the last detection
+    readonly property bool locating: locationService.busy
+    property string locationError: ""
+    property bool applyingLocation: false   // we are writing "places" ourselves
+
+    // Weather download state shown in the UI
+    property bool loadingError: false
+    property string loadingErrorText: ""
+    property int loadGeneration: 0
+    property double lastTickTime: 0
+    property bool resumePending: false
 
     /* GUI layout stuff */
     property Component fr: FullRepresentation { }
@@ -129,7 +154,7 @@ PlasmoidItem {
                                    lastloadingSuccessTime: 0,               // Time download last successful.
                                    failedAttemptCount: 0
                                })
-    property string lastReloadedText: "⬇ " + i18n("%1 ago", "?? min")
+    property string lastReloadedText: "⬇ " + i18n("not updated yet")
 
     property var cacheData: ({
                                  plasmoidCacheId: plasmoid.id,
@@ -186,14 +211,31 @@ PlasmoidItem {
         dbgprint("QML_XHR_ALLOW_FILE_READ Enabled: " + env_QML_XHR_ALLOW_FILE_READ)
     }
 
+    property bool initialized: false
+
     onPlacesStrChanged: {
+        // Ignore the initial binding evaluation (Component.onCompleted loads
+        // the first place) and our own writes.
+        if (applyingLocation || !initialized) {
+            return
+        }
         let places = ConfigUtils.getPlacesArray()
-        let placesCount = places.length - 1
-        let i = Math.min(plasmoid.configuration.placeIndex, placesCount)
-        if (currentPlace != places[i].placeAlias) {
+        placesCount = places.length
+        if (places.length === 0) {
+            setNextPlace(true)
+            return
+        }
+        let i = Math.min(Math.max(plasmoid.configuration.placeIndex, 0), places.length - 1)
+        let p = places[i]
+        // Only reload when the place on screen actually changed (the old code
+        // compared an object to a string and reloaded on every edit).
+        if (p.providerId !== currentPlace.providerId ||
+                p.placeIdentifier !== currentPlace.identifier ||
+                p.placeAlias !== currentPlace.alias ||
+                p.isCurrentLocation !== currentPlaceIsDetected ||
+                parseInt(p.timezoneID) !== parseInt(currentPlace.timezoneID)) {
             setNextPlace(true)
         }
-
     }
 
     function dbgprint(msg) {
@@ -214,7 +256,21 @@ PlasmoidItem {
     }
 
     function getLocalTimeZone() {
-        return dataSource.data["Local"]["Timezone Abbreviation"]
+        var local = dataSource.data["Local"]
+        return (local && local["Timezone Abbreviation"]) ? local["Timezone Abbreviation"] : ""
+    }
+    function getLocalOffsetSeconds() {
+        var local = dataSource.data["Local"]
+        if (local && local["Offset"] !== undefined) {
+            return parseInt(local["Offset"])
+        }
+        return -new Date().getTimezoneOffset() * 60
+    }
+    // TZData id of the system timezone, or -1.
+    function systemTimezoneId() {
+        var local = dataSource.data["Local"]
+        var name = (local && local["Timezone"]) ? local["Timezone"] : ""
+        return LocationEngine.findTimezoneId(TZ.TZData, name)
     }
     function dateNow() {
         var now=new Date().getTime()
@@ -260,15 +316,14 @@ PlasmoidItem {
         if (direction === undefined) {
             direction = "+"
         }
-        currentWeatherModel=emptyWeatherModel()
-        nextDaysModel.clear()
-        meteogramModel.clear()
-
-
         var places = ConfigUtils.getPlacesArray()
         placesCount = places.length
+        if (places.length === 0) {
+            showStatusPlace(i18n("No location configured"))
+            return
+        }
         var placeIndex = plasmoid.configuration.placeIndex
-        dbgprint("places count=" + placesCount + ", placeIndex=" + plasmoid.configuration.placeIndex)
+        dbgprint("places count=" + placesCount + ", placeIndex=" + placeIndex)
         if (!initial) {
             (direction === "+") ? placeIndex++ : placeIndex--
         }
@@ -278,72 +333,284 @@ PlasmoidItem {
         if (placeIndex < 0 ) {
             placeIndex = places.length - 1
         }
-        plasmoid.configuration.placeIndex = placeIndex
-        dbgprint("placeIndex now: " + plasmoid.configuration.placeIndex)
+        if (plasmoid.configuration.placeIndex !== placeIndex) {
+            plasmoid.configuration.placeIndex = placeIndex
+        }
+        dbgprint("placeIndex now: " + placeIndex)
         var placeObject = places[placeIndex]
 
         if (placeObject.isCurrentLocation === true) {
-            handleCurrentLocationRefresh(placeObject, placeIndex)
+            currentPlaceIsDetected = true
+            if (!locationFix) {
+                locationFix = readStoredFix()
+            }
+            // The place was changed elsewhere (e.g. "Detect now" in the
+            // settings): a stored fix for other coordinates is stale.
+            var placeCoords = LocationEngine.parsePlaceIdentifier(placeObject.placeIdentifier)
+            if (locationFix && placeCoords &&
+                    LocationEngine.distanceKm(placeCoords.latitude, placeCoords.longitude, locationFix.latitude, locationFix.longitude) > 1) {
+                locationFix = null
+                storeFix(null)
+            }
+            if (ConfigUtils.placeHasCoordinates(placeObject)) {
+                // Show the last known position right away, refine in the background.
+                loadPlace(placeObject)
+            } else {
+                showStatusPlace(i18n("Locating…"), placeObject)
+            }
+            startLocationDetection(false)
             return
         }
 
+        locationService.cancel()
         loadPlace(placeObject)
     }
-    function handleCurrentLocationRefresh(placeObject, placeIndex) {
-        LocationHelper.detectLocationByIP(function(result) {
-            if (result) {
-                var lat = result.latitude
-                var lon = result.longitude
-                var newIdentifier = "latitude=" + lat + "&longitude=" + lon + "&altitude=0"
-                if (placeObject.placeIdentifier !== newIdentifier || placeObject.placeIdentifier === "") {
-                    placeObject.placeIdentifier = newIdentifier
-                    var places = ConfigUtils.getPlacesArray()
-                    places[placeIndex].placeIdentifier = newIdentifier
-                    placeObject.timezoneID = -1
-                    for (var j = 0; j < TZ.TZData.length; j++) {
-                        if (TZ.TZData[j].displayName.toLowerCase().replace(/_/gi, " ").indexOf(result.timezone.toLowerCase().replace(/_/gi, " ")) !== -1) {
-                            placeObject.timezoneID = j
-                            break
-                        }
-                    }
-                    if (placeObject.timezoneID >= 0) {
-                        places[placeIndex].timezoneID = placeObject.timezoneID
-                    }
-                    plasmoid.configuration.places = JSON.stringify(places)
-                    dbgprint("Current location updated: " + newIdentifier)
-                }
-            }
-            loadPlace(placeObject)
+
+    // Shows a place-less state ("Locating…", "No location configured").
+    function showStatusPlace(text, placeObject) {
+        abortLoading()
+        currentWeatherModel = emptyWeatherModel()
+        nextDaysModel.clear()
+        meteogramModel.clear()
+        nextDaysCount = 0
+        currentPlace.identifier = ""
+        currentPlace.alias = text
+        currentPlace.providerId = placeObject ? placeObject.providerId : ""
+        currentPlace.creditLabel = ""
+        currentPlace.creditLink = ""
+        currentPlaceIsDetected = !!placeObject && placeObject.isCurrentLocation === true
+        fullRepresentationAlias = text
+        iconNameStr = '\uf07b'
+        temperatureStr = '--'
+        toolTipMainText = text
+        toolTipSubText = ""
+        loadingDataComplete = true
+    }
+
+    // ---- Automatic location ------------------------------------------------
+
+    function readStoredFix() {
+        var s = plasmoid.configuration.lastLocationFix
+        if (!s) {
+            return null
+        }
+        try {
+            var f = JSON.parse(s)
+            return LocationEngine.isValidCoordinate(f.latitude, f.longitude) ? f : null
+        } catch (e) {
+            return null
+        }
+    }
+
+    function storeFix(fix) {
+        plasmoid.configuration.lastLocationFix = fix ? JSON.stringify(fix) : ""
+    }
+
+    // Index of the displayed place if it is the automatic one, else -1.
+    function currentDetectedPlaceIndex() {
+        var places = ConfigUtils.getPlacesArray()
+        var i = plasmoid.configuration.placeIndex
+        return (places[i] && places[i].isCurrentLocation === true) ? i : -1
+    }
+
+    function startLocationDetection(force) {
+        if (!currentPlaceIsDetected) {
+            return
+        }
+        if (!force && locationFix && locationFix.pinned) {
+            dbgprint("location pinned by user - not detecting")
+            return
+        }
+        locationError = ""
+        locationService.detect({
+            previousFix: force ? null : locationFix,
+            previousFingerprint: (!force && locationFix) ? (locationFix.fingerprint || "") : "",
+            force: !!force
         })
     }
+
+    // "Re-detect" button: drops a manual pin and asks all sources again.
+    function redetectLocation() {
+        if (locationFix && locationFix.pinned) {
+            locationFix = null
+            storeFix(null)
+        }
+        startLocationDetection(true)
+    }
+
+    function onLocationDetected(fix, report) {
+        locationReport = report
+        var idx = currentDetectedPlaceIndex()
+        var places = ConfigUtils.getPlacesArray()
+        if (!fix) {
+            locationError = locationService.lastError
+            if (idx >= 0 && !ConfigUtils.placeHasCoordinates(places[idx])) {
+                showStatusPlace(i18n("Location unavailable"), places[idx])
+            }
+            return
+        }
+        locationError = ""
+        dbgprint("location detected: " + fix.source + " " + fix.name + " ±" + Math.round(fix.accuracy) + "m")
+        if (idx >= 0 && ConfigUtils.placeHasCoordinates(places[idx]) && locationFix &&
+                !LocationEngine.shouldReplaceFix(locationFix, fix)) {
+            // Same place as before: keep it (avoids flapping), refresh metadata.
+            var kept = JSON.parse(JSON.stringify(locationFix))
+            kept.timestamp = fix.timestamp
+            kept.fingerprint = fix.fingerprint || kept.fingerprint
+            locationFix = kept
+            storeFix(kept)
+            return
+        }
+        locationFix = fix
+        storeFix(fix)
+        if (idx >= 0) {
+            applyFixToPlace(fix, idx)
+        }
+    }
+
+    // Writes a fix into the automatic place (coordinates *and* name - the old
+    // code only updated coordinates, leaving a stale name on screen).
+    function applyFixToPlace(fix, idx) {
+        var places = ConfigUtils.getPlacesArray()
+        var place = places[idx]
+        if (!place) {
+            return
+        }
+        var providerId = (place.providerId === "metno") ? "metno" : "om"
+        var tzId = (fix.timezoneID !== undefined && fix.timezoneID >= 0) ? fix.timezoneID : LocationEngine.findTimezoneId(TZ.TZData, fix.timezone)
+        if (tzId < 0) {
+            tzId = systemTimezoneId()
+        }
+        var identifier = LocationEngine.makePlaceIdentifier(providerId, fix.latitude, fix.longitude, fix.altitude || 0)
+        var alias = fix.name || LocationEngine.fallbackName(fix)
+        var locationChanged = place.placeIdentifier !== identifier || place.providerId !== providerId || place.timezoneID !== tzId
+        var aliasChanged = place.placeAlias !== alias
+        place.placeIdentifier = identifier
+        place.placeAlias = alias
+        place.timezoneID = tzId
+        place.providerId = providerId
+        if (locationChanged || aliasChanged) {
+            applyingLocation = true
+            plasmoid.configuration.places = JSON.stringify(places)
+            applyingLocation = false
+        }
+        if (locationChanged || currentPlace.identifier !== identifier) {
+            loadPlace(place)
+        } else if (currentPlace.alias !== alias) {
+            currentPlace.alias = alias
+            fullRepresentationAlias = alias
+            refreshTooltipSubText()
+        }
+    }
+
+    // place: {name, latitude, longitude, altitude, timezone, timezoneId}
+    // remember: tie the location to the Wi-Fi networks currently visible.
+    function setManualLocation(p, remember) {
+        var now = dateNow()
+        var tzId = (p.timezoneId !== undefined && p.timezoneId >= 0) ? p.timezoneId : LocationEngine.findTimezoneId(TZ.TZData, p.timezone)
+        var place = {
+            name: p.name,
+            latitude: Number(p.latitude),
+            longitude: Number(p.longitude),
+            altitude: Number(p.altitude) || 0,
+            timezone: p.timezone || "",
+            timezoneID: tzId
+        }
+        var aps = locationService.accessPoints || []
+        var canRemember = !!remember && aps.length > 0
+        if (canRemember) {
+            var known = LocationEngine.rememberKnownLocation(LocationEngine.parseKnownLocations(plasmoid.configuration.knownLocations), place, aps, now)
+            plasmoid.configuration.knownLocations = JSON.stringify(known)
+        }
+        locationService.cancel()
+        var fix = {
+            source: canRemember ? "known" : "manual",
+            latitude: place.latitude,
+            longitude: place.longitude,
+            altitude: place.altitude,
+            accuracy: LocationEngine.DEFAULT_ACCURACY.known,
+            name: place.name,
+            timezone: place.timezone,
+            timezoneID: tzId,
+            timestamp: now,
+            pinned: !canRemember,
+            fingerprint: LocationEngine.wifiFingerprint(aps)
+        }
+        locationFix = fix
+        storeFix(fix)
+        locationError = ""
+        locationReport = []
+        var idx = currentDetectedPlaceIndex()
+        if (idx < 0) {
+            idx = addCurrentLocationPlace(false)
+        }
+        applyFixToPlace(fix, idx)
+    }
+
+    // Adds an automatic place (if none exists) and switches to it.
+    function addCurrentLocationPlace(detect) {
+        var places = ConfigUtils.getPlacesArray()
+        var idx = -1
+        for (var i = 0; i < places.length; i++) {
+            if (places[i].isCurrentLocation === true) {
+                idx = i
+                break
+            }
+        }
+        applyingLocation = true
+        if (idx < 0) {
+            places.push(ConfigUtils.newCurrentLocationPlace("om"))
+            idx = places.length - 1
+            plasmoid.configuration.places = JSON.stringify(places)
+        }
+        plasmoid.configuration.placeIndex = idx
+        applyingLocation = false
+        placesCount = places.length
+        if (detect !== false) {
+            setNextPlace(true)
+        }
+        return idx
+    }
+
+    function forgetKnownLocation(id) {
+        var known = LocationEngine.forgetKnownLocation(LocationEngine.parseKnownLocations(plasmoid.configuration.knownLocations), id)
+        plasmoid.configuration.knownLocations = JSON.stringify(known)
+        if (locationFix && locationFix.knownId === id) {
+            redetectLocation()
+        }
+    }
+
     function loadPlace(placeObject) {
+        abortLoading()
+        currentWeatherModel = emptyWeatherModel()
+        nextDaysModel.clear()
+        meteogramModel.clear()
+        loadingError = false
+        loadingErrorText = ""
+        loadingData.failedAttemptCount = 0
+
         currentPlace.identifier = placeObject.placeIdentifier
         currentPlace.alias = placeObject.placeAlias
-        currentPlace.timezoneID = placeObject.timezoneID
         currentPlace.providerId = placeObject.providerId
         currentPlace.provider = setCurrentProviderAccordingId(placeObject.providerId)
+        currentPlace.nextReload = 0
         currentPlaceIsDetected = (placeObject.isCurrentLocation === true)
 
-        if (placeObject.timezoneID === undefined) {
+        if (placeObject.timezoneID === undefined || placeObject.timezoneID === null) {
             currentPlace.timezoneID = -1
         } else {
             currentPlace.timezoneID = parseInt(placeObject.timezoneID)
         }
 
-
-        let tzData = TZ.TZData[currentPlace.timezoneID]
+        // Unknown timezone: fall back to the system's instead of crashing
+        // (TZData[-1] used to throw and leave the widget blank).
+        let tzData = LocationEngine.timezoneById(TZ.TZData, currentPlace.timezoneID)
         currentPlace.timezoneShortName = "LOCAL"
-        if (currentPlace.providerId === "metno") {
-            if (TZ.isDST(tzData.DSTData)){
-                currentPlace.timezoneShortName = tzData.DSTName
-                currentPlace.timezoneOffset = parseInt(tzData.DSTOffset)
-            } else {
-                currentPlace.timezoneShortName = tzData.TZName
-                currentPlace.timezoneOffset = parseInt(tzData.Offset)
-            }
-        }
-        if (currentPlace.providerId === "om") {
-            if (TZ.isDST(tzData.DSTData)){
+        if (currentPlace.providerId === "metno" || currentPlace.providerId === "om") {
+            if (!tzData) {
+                currentPlace.timezoneShortName = getLocalTimeZone() || "LOCAL"
+                currentPlace.timezoneOffset = getLocalOffsetSeconds()
+            } else if (TZ.isDST(tzData.DSTData)) {
                 currentPlace.timezoneShortName = tzData.DSTName
                 currentPlace.timezoneOffset = parseInt(tzData.DSTOffset)
             } else {
@@ -358,7 +625,6 @@ PlasmoidItem {
         cacheData.cacheKey = DataLoader.generateCacheKey(currentPlace.identifier)
         currentPlace.cacheID = DataLoader.generateCacheKey(currentPlace.identifier)
         dbgprint("cacheKey for " + currentPlace.identifier + " is: " + currentPlace.cacheID)
-        cacheData.alreadyLoadedFromCache = false
 
         var ok = loadFromCache()
         dbgprint("CACHE " + ok)
@@ -366,11 +632,32 @@ PlasmoidItem {
             loadDataFromInternet()
         }
     }
+
+    // Cancels an in-flight download so a late answer for the previous place
+    // cannot overwrite the place now on screen.
+    function abortLoading() {
+        loadGeneration++
+        var xhrs = loadingData.loadingXhrs || []
+        loadingData.loadingXhrs = []
+        for (var i = 0; i < xhrs.length; i++) {
+            try {
+                if (xhrs[i] && xhrs[i].abort) {
+                    xhrs[i].abort()
+                }
+            } catch (e) {
+            }
+        }
+        loadingData.loadingDatainProgress = false
+    }
     function loadDataFromInternet() {
         dbgprint2("loadDataFromInternet")
 
         if (loadingData.loadingDatainProgress) {
             dbgprint("still loading")
+            return
+        }
+        if (!currentPlace.identifier || !currentPlace.providerId) {
+            dbgprint("no place to load")
             return
         }
         loadingDataComplete = false
@@ -380,10 +667,19 @@ PlasmoidItem {
         currentPlace.provider = setCurrentProviderAccordingId(currentPlace.providerId)
         currentPlace.creditLink = currentPlace.provider.getCreditLink(currentPlace.identifier)
         currentPlace.creditLabel = currentPlace.provider.getCreditLabel(currentPlace.identifier)
+        var gen = ++loadGeneration
         loadingData.loadingXhrs = currentPlace.provider.loadDataFromInternet(
-                    dataLoadedFromInternet,
-                    reloadDataFailureCallback,
-                    { placeIdentifier: currentPlace.identifier, timezoneID: currentPlace.timezoneID })
+                    function () {
+                        if (gen === loadGeneration) {
+                            dataLoadedFromInternet()
+                        }
+                    },
+                    function (message) {
+                        if (gen === loadGeneration) {
+                            reloadDataFailureCallback(message)
+                        }
+                    },
+                    { placeIdentifier: currentPlace.identifier, timezoneID: currentPlace.timezoneID }) || []
 
     }
     function dataLoadedFromInternet() {
@@ -392,8 +688,11 @@ PlasmoidItem {
 
         loadingData.lastloadingSuccessTime = dateNow()
         loadingData.loadingDatainProgress = false
+        loadingData.loadingXhrs = []
         loadingData.nextReload = dateNow() + timerData.reloadIntervalMs
         loadingData.failedAttemptCount = 0
+        loadingError = false
+        loadingErrorText = ""
         currentPlace.nextReload = dateNow() + timerData.reloadIntervalMs
         dbgprint(dateNow() + " + " +  timerData.reloadIntervalMs + " = " + loadingData.nextReload)
 
@@ -408,12 +707,27 @@ PlasmoidItem {
 
         saveToCache()
     }
-    function reloadDataFailureCallback() {
-        dbgprint("Failed to Load Data successfully")
-        cacheData.loadingDatainProgress = false
-        dbgprint("Error getting weather data. Scheduling data reload...")
-        loadingData.nextReload = dateNow()
-        loadFromCache()
+    function reloadDataFailureCallback(message) {
+        dbgprint("Failed to Load Data successfully: " + message)
+        // The old code cleared cacheData.loadingDatainProgress (wrong object),
+        // so every failure blocked reloads until the 15 s watchdog fired.
+        loadingData.loadingDatainProgress = false
+        loadingData.loadingXhrs = []
+        loadingData.failedAttemptCount++
+        let retrySec = Math.min(loadingData.failedAttemptCount, 10) * 30
+        currentPlace.nextReload = dateNow() + retrySec * 1000
+        loadingError = true
+        loadingErrorText = (message && String(message).length > 0) ? String(message) : i18n("Could not download weather data")
+        dbgprint("Error getting weather data. Retrying in " + retrySec + " s")
+        if (meteogramModel.count === 0) {
+            loadFromCache(true)
+        }
+        loadingDataComplete = true
+    }
+    function retryNow() {
+        loadingData.failedAttemptCount = 0
+        abortLoading()
+        loadDataFromInternet()
     }
     function updateLastReloadedText() {
         // dbgprint("updateLastReloadedText: " + loadingData.lastloadingSuccessTime)
@@ -485,18 +799,6 @@ PlasmoidItem {
         dbgprint((currentPlace))
 
         if (plasmoid.configuration.firstRun) {
-            let URL =  Qt.resolvedUrl("../code/db/GI.csv")   // DEBUGGING ONLY
-            var xhr = new XMLHttpRequest()
-            xhr.timeout = loadingData.loadingDataTimeoutMs;
-            dbgprint('Test local file opening - url: ' + URL)
-            xhr.open('GET', URL)
-            xhr.setRequestHeader("User-Agent","Mozilla/5.0 (X11; Linux x86_64) Gecko/20100101 ")
-            xhr.send()
-            // xhr.onload =  (event) => {
-            //     dbgprint("env_QML_XHR_ALLOW_FILE_READ = 1. Using Builtin Location databases...")
-            //     env_QML_XHR_ALLOW_FILE_READ = true
-            // }
-
             if (plasmoid.configuration.widgetFontSize === undefined) {
                 plasmoid.configuration.widgetFontSize = 30
                 widgetFontSize = 20
@@ -521,8 +823,8 @@ PlasmoidItem {
             }
             plasmoid.configuration.firstRun = false
         }
-        timerData.reloadIntervalMin=plasmoid.configuration.reloadIntervalMin
-        timerData.reloadIntervalMs=timerData.reloadIntervalMin * 60000
+        timerData.reloadIntervalMin = Math.max(1, plasmoid.configuration.reloadIntervalMin)
+        timerData.reloadIntervalMs = timerData.reloadIntervalMin * 60000
 
         dbgprint("plasmoid.formFactor:" + plasmoid.formFactor)
         dbgprint("plasmoid.location:" + plasmoid.location)
@@ -552,8 +854,19 @@ PlasmoidItem {
         cacheData.cacheMap = cacheData.cacheMap || {}
 
         dbgprint2("get Default Place")
+        initialized = true
         setNextPlace(true)
 
+    }
+
+    // Apply a changed update interval immediately (was only read at start-up).
+    property int reloadIntervalMinCfg: plasmoid.configuration.reloadIntervalMin
+    onReloadIntervalMinCfgChanged: {
+        timerData.reloadIntervalMin = Math.max(1, reloadIntervalMinCfg)
+        timerData.reloadIntervalMs = timerData.reloadIntervalMin * 60000
+        if (loadingData.lastloadingSuccessTime > 0 && !loadingError) {
+            currentPlace.nextReload = loadingData.lastloadingSuccessTime + timerData.reloadIntervalMs
+        }
     }
 
     onTimezoneTypeChanged: {
@@ -562,65 +875,87 @@ PlasmoidItem {
             cacheData.cacheKey = DataLoader.generateCacheKey(currentPlace.identifier)
             currentPlace.cacheID = DataLoader.generateCacheKey(currentPlace.identifier)
             dbgprint("cacheKey for " + currentPlace.identifier + " is: " + currentPlace.cacheID)
-            cacheData.alreadyLoadedFromCache = false
+            abortLoading()
             loadDataFromInternet()
             meteogramModelChanged = ! meteogramModelChanged
         }
     }
 
-    function loadFromCache() {
+    // keepSchedule: do not take the cached reload time (used after a failed
+    // download, so the retry back-off is not replaced by a time in the past).
+    function loadFromCache(keepSchedule) {
         dbgprint2("loadFromCache")
         dbgprint('loading from cache, config key: ' + cacheData.cacheKey)
 
-        if (cacheData.alreadyLoadedFromCache) {
-            dbgprint('already loaded from cache')
-            return true
-        }
-        if (!cacheData.cacheMap || !cacheData.cacheMap[cacheData.cacheKey]) {
+        var entry = cacheData.cacheMap ? cacheData.cacheMap[cacheData.cacheKey] : null
+        if (!entry) {
             dbgprint('cache not available')
             return false
         }
+        try {
+            // Values from the configuration win over cached ones - the cache
+            // used to resurrect stale names (e.g. an old "current location").
+            var keep = {
+                alias: currentPlace.alias,
+                identifier: currentPlace.identifier,
+                providerId: currentPlace.providerId,
+                timezoneID: currentPlace.timezoneID,
+                timezoneShortName: currentPlace.timezoneShortName,
+                timezoneOffset: currentPlace.timezoneOffset,
+                cacheID: currentPlace.cacheID,
+                nextReload: currentPlace.nextReload
+            }
+            var cachedPlace = JSON.parse(entry[1])
+            for (var k in keep) {
+                if (k === "nextReload" && !keepSchedule) {
+                    continue
+                }
+                cachedPlace[k] = keep[k]
+            }
+            var weather = (typeof entry[2] === "string") ? JSON.parse(entry[2]) : entry[2]
+            let meteogramModelData = JSON.parse(entry[3])
+            let nextDaysModelData = JSON.parse(entry[4])
 
-        currentPlace = JSON.parse(cacheData.cacheMap[cacheData.cacheKey][1])
-        currentPlace.provider = setCurrentProviderAccordingId(currentPlace.providerId)
+            currentPlace = cachedPlace
+            currentPlace.provider = setCurrentProviderAccordingId(currentPlace.providerId)
+            currentWeatherModel = weather
+            if (entry.t && !keepSchedule) {
+                loadingData.lastloadingSuccessTime = entry.t
+            }
 
-        // for(const [key,value] of Object.entries(currentPlace)) { console.log(`  ${key}: ${value}`) }
+            meteogramModel.clear()
+            for (var i = 0; i < meteogramModelData.length; ++i) {
+                meteogramModelData[i]['from'] = new Date(Date.parse(meteogramModelData[i]['from']))
+                meteogramModelData[i]['to'] = new Date(Date.parse(meteogramModelData[i]['to']))
+                meteogramModel.append(meteogramModelData[i])
+            }
 
-        currentWeatherModel = cacheData.cacheMap[cacheData.cacheKey][2]
-        // dbgprint("currentPlace:\t"  + currentPlace.alias + "\t" + currentPlace.identifier + "\t" + currentPlace.timezoneID + "\t" + currentPlace.timezoneShortName + "\t")
-        // dbgprint(JSON.stringify(currentWeatherModel))
-        let meteogramModelData = JSON.parse( cacheData.cacheMap[cacheData.cacheKey][3])
-        let nextDaysModelData = JSON.parse( cacheData.cacheMap[cacheData.cacheKey][4])
-        // dbgprint(cacheData.cacheMap[cacheData.cacheKey][4])
-        meteogramModel.clear()
-        for (var i = 0; i < meteogramModelData.length; ++i) {
-            meteogramModelData[i]['from'] = new Date(Date.parse(meteogramModelData[i]['from']))
-            meteogramModelData[i]['to'] = new Date(Date.parse(meteogramModelData[i]['to']))
-            meteogramModel.append(meteogramModelData[i])
+            nextDaysModel.clear()
+            for (var j = 0; j < nextDaysModelData.length; ++j) {
+                nextDaysModel.append(nextDaysModelData[j])
+            }
+        } catch (e) {
+            dbgprint("cache entry unusable: " + e)
+            delete cacheData.cacheMap[cacheData.cacheKey]
+            return false
         }
-
-        nextDaysModel.clear()
-        for (var i = 0; i < nextDaysModelData.length; ++i) {
-            // meteogramModelData[i]['from'] = new Date(Date.parse(meteogramModelData[i]['from']))
-            // meteogramModelData[i]['to'] = new Date(Date.parse(meteogramModelData[i]['to']))
-            nextDaysModel.append(nextDaysModelData[i])
-        }
-        dbgprint(nextDaysModelData.length)
         nextDaysCount = nextDaysModel.count
+        fullRepresentationAlias = currentPlace.alias
 
+        updateLastReloadedText()
         updateCompactItem()
         refreshTooltipSubText()
-        dbgprint("meteogramModelChanged:" + meteogramModelChanged)
         meteogramModelChanged = !meteogramModelChanged
-        dbgprint("meteogramModelChanged:" + meteogramModelChanged)
+        loadingDataComplete = true
 
         return true
     }
     function saveToCache() {
         dbgprint2("saveCache")
-        dbgprint(currentPlace.alias)
         let cacheID = currentPlace.cacheID
-
+        if (!cacheID) {
+            return
+        }
 
         var meteogramModelData = ([])
         for (var i = 0; i < meteogramModel.count; ++i) {
@@ -629,15 +964,30 @@ PlasmoidItem {
 
         var nextDayModelData = ([])
         for (i = 0; i < nextDaysModel.count; ++i) {
-            // dbgprint(JSON.stringify(nextDaysModel.get(i)))
             nextDayModelData.push(nextDaysModel.get(i))
         }
-        currentPlace.provider = ""
-        // for(const [key,value] of Object.entries(currentPlace)) { console.log(`  ${key}: ${value}`) }
+        var placeCopy = {}
+        for (var k in currentPlace) {
+            if (k !== "provider") {
+                placeCopy[k] = currentPlace[k]
+            }
+        }
 
-        let contentToCache = {1: JSON.stringify(currentPlace), 2: currentWeatherModel, 3: JSON.stringify(meteogramModelData), 4: JSON.stringify(nextDayModelData)}
-        print("saving cacheKey = " + cacheID)
+        let contentToCache = {1: JSON.stringify(placeCopy), 2: JSON.stringify(currentWeatherModel), 3: JSON.stringify(meteogramModelData), 4: JSON.stringify(nextDayModelData), t: loadingData.lastloadingSuccessTime}
+        dbgprint("saving cacheKey = " + cacheID)
         cacheData.cacheMap[cacheID] = contentToCache
+
+        // Keep the cache small: only the most recently refreshed places.
+        var keys = Object.keys(cacheData.cacheMap)
+        if (keys.length > 12) {
+            keys.sort(function (a, b) {
+                return (cacheData.cacheMap[b].t || 0) - (cacheData.cacheMap[a].t || 0)
+            })
+            for (var j = 12; j < keys.length; j++) {
+                delete cacheData.cacheMap[keys[j]]
+            }
+        }
+        weatherCache.writeCache(JSON.stringify(cacheData.cacheMap))
     }
 
 
@@ -646,33 +996,34 @@ PlasmoidItem {
         running: true
         repeat: true
         onTriggered: {
-            // dbgprint2("Timer Triggered")
             var now=dateNow()
-            // dbgprint("*** loadingData Flag : " + loadingData.loadingDatainProgress)
-            // dbgprint("*** loadingData failedAttemptCount : " + loadingData.failedAttemptCount)
-            // dbgprint("*** Last Load Success: " + (loadingData.lastloadingSuccessTime))
-            // dbgprint("*** Next Load Due    : " + (currentPlace.nextReload))
-            // dbgprint("*** Time Now         : " + now)
-            // dbgprint("*** Next Load in     : " + Math.round((currentPlace.nextReload - now) / 1000) + " sec = "+ ((currentPlace.nextReload - now) / 60000).toFixed(2) + " min")
+
+            // A long gap between ticks means the machine was suspended:
+            // refresh the location and the weather once the network is back.
+            if (main.lastTickTime > 0 && now - main.lastTickTime > 120000) {
+                dbgprint("resume from suspend detected")
+                main.resumePending = true
+            } else if (main.resumePending) {
+                main.resumePending = false
+                loadingData.failedAttemptCount = 0
+                currentPlace.nextReload = now
+                if (currentPlaceIsDetected) {
+                    startLocationDetection(false)
+                }
+            }
+            main.lastTickTime = now
 
             updateLastReloadedText()
-            // if ((loadingData.lastloadingSuccessTime === 0) && (updatingPaused)) {
-                // currentPlace.nextReload=now + 60000()
-            // }
 
             if (loadingData.loadingDatainProgress) {
                 dbgprint("Timeout in:" + (loadingData.lastloadingStartTime + loadingData.loadingDataTimeoutMs - now))
                 if (now > (loadingData.lastloadingStartTime + loadingData.loadingDataTimeoutMs)) {
-                    loadingData.failedAttemptCount++
-                    let retryTime = Math.min(loadingData.failedAttemptCount, 30) * 30
-                    console.log("Timed out downloading weather data - aborting attempt. Retrying in " + retryTime  +" seconds time.")
-                    loadingData.loadingDatainProgress = false
-                    loadingData.lastloadingSuccessTime = 0
-                    currentPlace.nextReload = now + (retryTime * 1000)
-                    loadingDataComplete = true
+                    console.log("Timed out downloading weather data - aborting attempt.")
+                    abortLoading()
+                    reloadDataFailureCallback(i18n("The weather service did not respond in time"))
                 }
-            } else {
-                if (now > currentPlace.nextReload) {
+            } else if (!main.resumePending) {
+                if (currentPlace.identifier && now > currentPlace.nextReload) {
                     loadDataFromInternet()
                 }
             }
@@ -680,5 +1031,12 @@ PlasmoidItem {
         }
     }
 
-
+    // Periodically re-check the automatic location (cheap when nothing moved:
+    // a Wi-Fi scan, and no network requests if the networks are unchanged).
+    Timer {
+        interval: Math.max(1, plasmoid.configuration.locationRefreshMin) * 60000
+        running: main.currentPlaceIsDetected && plasmoid.configuration.locationRefreshMin > 0
+        repeat: true
+        onTriggered: main.startLocationDetection(false)
+    }
 }

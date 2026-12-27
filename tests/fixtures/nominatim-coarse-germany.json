@@ -1,0 +1,30 @@
+{
+    "place_id": 145045711,
+    "licence": "Data \u00a9 OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+    "osm_type": "relation",
+    "osm_id": 556295,
+    "lat": "52.0325822",
+    "lon": "12.6201345",
+    "category": "boundary",
+    "type": "administrative",
+    "place_rank": 16,
+    "importance": 0.41828013814504167,
+    "addresstype": "municipality",
+    "name": "Rabenstein/Fl\u00e4ming",
+    "display_name": "Rabenstein/Fl\u00e4ming, Niemegk, Potsdam-Mittelmark, Brandenburg, 14823, Germany",
+    "address": {
+        "municipality": "Rabenstein/Fl\u00e4ming",
+        "county": "Potsdam-Mittelmark",
+        "state": "Brandenburg",
+        "ISO3166-2-lvl4": "DE-BB",
+        "postcode": "14823",
+        "country": "Germany",
+        "country_code": "de"
+    },
+    "boundingbox": [
+        "51.9814408",
+        "52.0835100",
+        "12.5349644",
+        "12.7022305"
+    ]
+}

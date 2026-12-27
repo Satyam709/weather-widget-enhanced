@@ -54,46 +54,17 @@ Item {
 
     // Layout.alignment: Qt.AlignVCenter | Qt.AlignHCenter
 
-    onFullRepresentationAliasChanged: {
-
-        // for(const [key,value] of Object.entries(currentPlace)) { console.log(`  ${key}: ${value}`) }
-        var t = main.fullRepresentationAlias
-
-        switch (main.timezoneType) {
-            case 0:
-                t += " (" + getLocalTimeZone()+ ")"
-                break
-            case 1:
-                t += " (" + i18n("UTC") + ")"
-                break
-            case 2:
-                if (main.currentPlace.timezoneShortName === "") {
-                    main.currentPlace.timezoneShortName = "unknown"
-                }
-                t += " (" +  main.currentPlace.timezoneShortName + ")"
-                break
-            default:
-                t += " (" + "TBA" + ")"
-                break
-        }
-        currentLocationText.text = t
-    }
-
-    PlasmaComponents.Label {
+    // Header: place name + automatic location status/actions. Keeps the
+    // "currentLocationText" id because the layout below anchors to it.
+    LocationHeader {
         id: currentLocationText
-
         anchors.left: parent.left
         anchors.top: parent.top
-        // anchors.topMargin: -10
-        verticalAlignment: Text.AlignTop
-
-        text: ""
-        Component.onCompleted: {
-            dbgprint2("FullRepresentationInTray")
-            dbgprint((main.currentPlace.alias))
-            dbgprint2(currentLocationText.text)
-            // nextDaysCount = nextDaysModel.count
-        }
+        anchors.right: nextDaysButton.visible ? nextDaysButton.left : meteogramButton.left
+        anchors.rightMargin: Kirigami.Units.smallSpacing
+        compact: true
+        showPlaceNavigation: false
+        onPickLocationRequested: trayLocationPicker.open()
     }
 
     PlasmaComponents.Button {
@@ -741,4 +712,10 @@ Item {
     //         dbgprint2("expansionCounted")
     //         meteogram3.buildCurves()
     // }
+
+    LocationPicker {
+        id: trayLocationPicker
+        anchors.fill: parent
+        z: 100
+    }
 }

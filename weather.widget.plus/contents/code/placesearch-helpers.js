@@ -1,4 +1,5 @@
 .import "./timezoneData.js" as TZData
+.import "./location-engine.js" as LocationEngine
 var countries = Array(
             {shortCode: "AD" , displayName: "Andorra"},
             {shortCode: "AE" , displayName: "United Arab Emirates"},
@@ -259,14 +260,14 @@ function getshortCode(displayName) {
         if(post.displayName == displayName)
             return true
     })
-    return __FOUND["shortCode"]
+    return __FOUND ? __FOUND["shortCode"] : ""
 }
 function getDisplayName(shortCode) {
     var __FOUND = countries.find(function(post, index) {
         if(post.shortCode == shortCode)
             return true
     })
-    return __FOUND["displayName"]
+    return __FOUND ? __FOUND["displayName"] : shortCode
 }
 
 var globalSearchIndex = []
@@ -274,9 +275,18 @@ var globalSearchLoaded = false
 var globalSearchLoading = false
 var loadedCountryCodes = {}
 
+var csvLoadCallbacks = []
+
+// Loads the bundled city databases of the most common countries into an
+// in-memory index. Callbacks queued while loading are all called once ready
+// (previously they were called immediately and searched an empty index).
 function preloadCSVForSearch(callback) {
-    if (globalSearchLoaded || globalSearchLoading) {
+    if (globalSearchLoaded) {
         if (callback) callback()
+        return
+    }
+    if (callback) csvLoadCallbacks.push(callback)
+    if (globalSearchLoading) {
         return
     }
     globalSearchLoading = true
@@ -291,10 +301,10 @@ function preloadCSVForSearch(callback) {
         xhr.open("GET", url)
         xhr.onreadystatechange = function() {
             if (xhr.readyState === XMLHttpRequest.DONE) {
-                if (xhr.status === 200 && xhr.responseText.length > 0) {
+                if ((xhr.status === 200 || xhr.status === 0) && xhr.responseText.length > 0) {
                     var tmpDB = xhr.responseText.split(/\r?\n/)
                     var countryName = getDisplayName(cc)
-                    for (var i = 0; i < tmpDB.length - 1; i++) {
+                    for (var i = 0; i < tmpDB.length; i++) {
                         var parsed = parseCSVLineExt(tmpDB[i], cc, countryName)
                         if (parsed) {
                             globalSearchIndex.push(parsed)
@@ -309,7 +319,9 @@ function preloadCSVForSearch(callback) {
                     })
                     globalSearchLoaded = true
                     globalSearchLoading = false
-                    if (callback) callback()
+                    var cbs = csvLoadCallbacks
+                    csvLoadCallbacks = []
+                    cbs.forEach(function (cb) { cb() })
                 }
             }
         }
@@ -317,144 +329,78 @@ function preloadCSVForSearch(callback) {
     })
 }
 
+// Ranks matches: exact name, then name prefix, then word prefix, then substring.
 function searchLocalCSV(query) {
-    if (!globalSearchLoaded || query.length < 2) {
+    if (!globalSearchLoaded || !query || query.trim().length < 2) {
         return []
     }
     var q = query.toLowerCase().trim()
-    var results = []
+    var scored = []
     for (var i = 0; i < globalSearchIndex.length; i++) {
-        if (globalSearchIndex[i].searchKey.indexOf(q) !== -1) {
-            results.push({
-                location: globalSearchIndex[i].location,
-                area: globalSearchIndex[i].area,
-                country: globalSearchIndex[i].country,
-                latitude: globalSearchIndex[i].latitude,
-                longitude: globalSearchIndex[i].longitude,
-                altitude: globalSearchIndex[i].altitude,
-                timezoneId: globalSearchIndex[i].timezoneId,
-                timezoneDisplay: TZData.TZData[globalSearchIndex[i].timezoneId] ? TZData.TZData[globalSearchIndex[i].timezoneId].displayName : ""
-            })
-            if (results.length >= 15) break
+        var e = globalSearchIndex[i]
+        var pos = e.searchKey.indexOf(q)
+        if (pos === -1) {
+            continue
         }
+        var name = e.location.toLowerCase()
+        var score = (name === q) ? 0 : (name.indexOf(q) === 0) ? 1 : (pos === 0 || e.searchKey.charAt(pos - 1) === " ") ? 2 : 3
+        scored.push({ score: score, entry: e })
+    }
+    scored.sort(function (a, b) {
+        return a.score - b.score || a.entry.location.length - b.entry.location.length
+    })
+    var results = []
+    for (var j = 0; j < scored.length && results.length < 15; j++) {
+        var g = scored[j].entry
+        results.push({
+            location: g.location,
+            area: g.area,
+            country: g.country,
+            latitude: g.latitude,
+            longitude: g.longitude,
+            altitude: g.altitude,
+            timezoneId: g.timezoneId,
+            timezoneDisplay: TZData.TZData[g.timezoneId] ? TZData.TZData[g.timezoneId].displayName : ""
+        })
     }
     return results
 }
 
-var nominatimRequestPending = false
-var nominatimTimer = 0
+var onlineSearchXhr = null
+var onlineSearchSeq = 0
 
+// Online place search (Open-Meteo geocoding; the old name is kept for the
+// config page). Always calls back - a newer query aborts the older one, which
+// then reports nothing instead of leaving the UI waiting forever.
 function searchNominatim(query, callback) {
-    if (nominatimRequestPending) return
-    var now = new Date().getTime()
-    if (now - nominatimTimer < 1100) {
+    var seq = ++onlineSearchSeq
+    if (onlineSearchXhr) {
+        try { onlineSearchXhr.abort() } catch (e) {}
+        onlineSearchXhr = null
+    }
+    if (!query || query.trim().length < 2) {
+        callback([])
         return
     }
-    nominatimRequestPending = true
-    nominatimTimer = now
     var xhr = new XMLHttpRequest
+    onlineSearchXhr = xhr
+    var finished = false
+    function done(results) {
+        if (finished) return
+        finished = true
+        if (onlineSearchXhr === xhr) onlineSearchXhr = null
+        if (seq === onlineSearchSeq) callback(results)
+    }
     xhr.timeout = 10000
-    xhr.open("GET", "https://geocoding-api.open-meteo.com/v1/search?name=" + encodeURIComponent(query) + "&count=8&language=en&format=json")
-    xhr.onerror = function() {
-        nominatimRequestPending = false
-        callback([])
-    }
-    xhr.ontimeout = function() {
-        nominatimRequestPending = false
-        callback([])
-    }
+    xhr.open("GET", LocationEngine.openMeteoSearchUrl(query, Qt.locale().name, 10))
+    xhr.onerror = function() { done([]) }
+    xhr.ontimeout = function() { done([]) }
     xhr.onreadystatechange = function() {
         if (xhr.readyState === XMLHttpRequest.DONE) {
-            nominatimRequestPending = false
-            if (xhr.status === 200) {
-                try {
-                    var data = JSON.parse(xhr.responseText)
-                    var results = []
-                    if (data.results) {
-                        for (var i = 0; i < data.results.length; i++) {
-                            var item = data.results[i]
-                            var tzId = -1
-                            var tzDisplay = ""
-                            if (item.timezone && typeof TZData !== 'undefined' && TZData.TZData) {
-                                for (var t = 0; t < TZData.TZData.length; t++) {
-                                    var tzName = TZData.TZData[t].displayName.replace(/_/gi, " ")
-                                    if (tzName.toLowerCase().indexOf(item.timezone.toLowerCase().replace(/_/gi, " ")) !== -1) {
-                                        tzId = TZData.TZData[t].id
-                                        tzDisplay = TZData.TZData[t].displayName.replace(/_/gi, " ")
-                                        break
-                                    }
-                                }
-                            }
-                            results.push({
-                                location: item.name || query,
-                                area: item.admin1 || (item.country || ""),
-                                country: item.country || "",
-                                latitude: parseFloat(item.latitude),
-                                longitude: parseFloat(item.longitude),
-                                altitude: item.elevation || 0,
-                                timezoneId: tzId,
-                                timezoneDisplay: tzDisplay
-                            })
-                        }
-                    }
-                    callback(results)
-                } catch(e) {
-                    callback([])
-                }
-            } else {
-                callback([])
-            }
+            done(xhr.status === 200 ? LocationEngine.parseOpenMeteoSearch(xhr.responseText, TZData.TZData) : [])
         }
     }
     xhr.send()
-}
-
-var ipDetectionPending = false
-var lastDetectionTime = 0
-
-function detectLocationByIP(callback) {
-    if (ipDetectionPending) return
-    ipDetectionPending = true
-    var xhr = new XMLHttpRequest
-    xhr.timeout = 10000
-    xhr.open("GET", "http://ip-api.com/json/?fields=city,regionName,country,lat,lon,timezone")
-    xhr.onerror = function() {
-        ipDetectionPending = false
-        callback(null)
-    }
-    xhr.ontimeout = function() {
-        ipDetectionPending = false
-        callback(null)
-    }
-    xhr.onreadystatechange = function() {
-        if (xhr.readyState === XMLHttpRequest.DONE) {
-            ipDetectionPending = false
-            if (xhr.status === 200) {
-                try {
-                    var data = JSON.parse(xhr.responseText)
-                    if (data.lat && data.lon) {
-                        lastDetectionTime = new Date().getTime()
-                        callback({
-                            city: data.city || "",
-                            region: data.regionName || "",
-                            country: data.country || "",
-                            latitude: parseFloat(data.lat),
-                            longitude: parseFloat(data.lon),
-                            timezone: data.timezone || ""
-                        })
-                        return
-                    }
-                } catch(e) {
-                }
-            }
-            callback(null)
-        }
-    }
-    xhr.send()
-}
-
-function getLastDetectionTime() {
-    return lastDetectionTime
 }
 
 function parseCSVLineExt(csvLine, countryCode, countryName) {
@@ -497,8 +443,10 @@ function loadCSVDatabase(countryName) {
         if (xhr.readyState === XMLHttpRequest.DONE) {
             var response = xhr.responseText
             var tmpDB = response.split(/\r?\n/)
-            for (var i = 0; i < tmpDB.length - 1; i++) {
-                myCSVData.appendRow(parseCSVLine(tmpDB[i]))
+            for (var i = 0; i < tmpDB.length; i++) {
+                if (tmpDB[i].split(/\t/).length >= 6) {
+                    myCSVData.appendRow(parseCSVLine(tmpDB[i]))
+                }
             }
             if (typeof locationEdit !== 'undefined') {
                 updateListView(locationEdit.text)
@@ -512,6 +460,7 @@ function parseCSVLine(csvLine) {
         return str.replace(/['"]+/g, '')
     }
     var items = csvLine.split(/\t/)
+    var tz = TZData.TZData[parseInt(items[5])]
     return ({
                 Area: stripquotes((items[0])),
                 Location: stripquotes(items[1]),
@@ -519,6 +468,6 @@ function parseCSVLine(csvLine) {
                 Longitude: parseFloat(items[3]).toFixed(3),
                 Altitude: parseInt(items[4]),
                 timezoneId: parseInt(items[5]),
-                Timezone: TZData.TZData[items[5]].displayName
+                Timezone: tz ? tz.displayName : ""
             })
 }
