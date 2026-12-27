@@ -1,124 +1,161 @@
-# Weather Widget Plus
+<div align="center">
 
-![Collage of Weather Widget Plus layouts](preview/collage-3.png)
+# Weather Widget Enhanced
 
-Weather Widget Plus features a meteogram and extensive customization options. Data from OpenWeather and the Norwegian Meteorological Institute.
+**Weather for KDE Plasma 6 that actually knows where you are.**<br>
+A detailed meteogram, a 7-day forecast and a *current location* that follows you —
+from your Wi-Fi, GPS or IP, accurate down to your street.
 
-Weather Widget Plus is a plasmoid for KDE, and a fork of blackadderkate's [weather-widget-2](https://store.kde.org/p/1683743/), which was based on [plasma-applet-weather-widget](https://store.kde.org/p/998917) by Kotelnik/clearmartin.
+[![Plasma 6](https://img.shields.io/badge/KDE%20Plasma-6-1d99f3?logo=kde&logoColor=white)](https://kde.org/plasma-desktop/)
+[![Latest release](https://img.shields.io/github/v/release/Satyam709/weather-widget-enhanced?color=7c5cff)](https://github.com/Satyam709/weather-widget-enhanced/releases/latest)
+[![Tests](https://github.com/Satyam709/weather-widget-enhanced/actions/workflows/tests.yml/badge.svg)](https://github.com/Satyam709/weather-widget-enhanced/actions/workflows/tests.yml)
+[![License: GPL v2+](https://img.shields.io/badge/license-GPL--2.0%2B-blue)](LICENSE.md)
+[![No account needed](https://img.shields.io/badge/API%20key-not%20required-2ea44f)](#privacy)
 
-Weather Widget Plus has vastly expanded appearance and layout settings and implements fixes for all open issues and pull requests of Weather Widget 2, so you can configure a pixel-perfect plasmoid for your panel. 
+[**Install**](#install-in-30-seconds) · [Features](#features) · [Screenshots](#screenshots) · [Location setup](docs/LOCATION.md) · [FAQ](#faq)
 
-Many issues opened against Weather Widget 2 reference some visual glitch or an uncomfortable fit on the user's panel in some way - text that's too large or too small, oddly-sized margins, or uncooperative icons. The source of these problems was a lack of configuration options. The developer of Weather Widget 2 created a fairly responsive default that automatically fit typical usage, understood as the Breeze Plasma theme and Noto Sans font. But themes are fun, and lots of users, including myself, make changes to the defaults in some way. Without the ability to arbitrarily and exactly adjust margins or sizing, differences like a custom font, or creative panel usage, or any number of deviations from the development environment would cause the plasmoid to misbehave. 
+<img src="docs/screenshots/hero.png" alt="Weather Widget Enhanced: meteogram popup showing the automatically detected location 'Kreuzberg, Berlin – Wi-Fi ±20 m'" width="900">
 
-Weather Widget Plus addresses this problem by putting the user in control with more configuration options. Enjoy the default settings or customize freely. Know your adjustments are exact.
+</div>
 
-The completely revised UI includes:
+## Why this one?
 
- - A new forecast data provider:
-    - Open-Meteo is now the recommended provider
-- New appearance options:
-    - Choose your size mode: automatic fit or exact size
-    - Icon or text can be hidden
-    - Drop shadow is optional
-    - All options, including size, can be applied to the text or the icon independently
-- New layout options:
-    - Top, left, right, bottom, and inner margins are adjustable
-    - Widget order is adjustable: icon first or text first
-    - Default positioning improved - complete rewrite, each layout adapts to all form factors
-- New meteogram options:
-    - Meteogram can be used as a desktop widget
-    - Width and height are adjustable
-    - Forecast length, when using Open-Meteo, is adjustable
-    - Temperature axis is labeled
-    - Axis label positions are adjustable
-    - Precipitation label is decorated, and appears automatically in a fixed position
-    - Font sizes are adjustable
-- New unit options:
-    - Precipitation can be displayed in millimeters or inches
-- Tooltip improvements: 
-    - Last refreshed time appears under location in the tooltip rather than on the widget itself
-    - Tooltip properly hides when widget is expanded
-- Quality of life improvements:
-    - Properly uses system font by default
-    - Properly uses system icon theme (No hard-coded custom icon)
-    - Properly uses system color scheme (No hard-coded colors)
-    - Add Location dialog has proper window decoration
-    - Compatibility with transparent themes
-    - Weather icons font improved: certain glyphs have been centered (instead of sitting below the middle like a lowercase letter)
-    - Configuration page formatting improved: easier to use, easier to read, easier to translate
+- 📍 **Your location, automatically — and right.** Combines saved Wi-Fi networks, GPS, Wi-Fi positioning and IP geolocation, picks the most accurate answer, and *tells you* how it knows ("Wi-Fi · ±20 m"). Wrong? One click fixes it for good.
+- 📈 **The whole day at a glance.** Hour-by-hour meteogram with temperature, precipitation, pressure, wind and weather icons — plus a 7-day forecast.
+- 🆓 **Free, no sign-up.** Uses [Open-Meteo](https://open-meteo.com) by default — no API key, no account. met.no and OpenWeather are available too.
+- 🧘 **Robust.** Shows the last forecast instantly after login, survives network hiccups and suspend/resume, and explains problems instead of going blank.
+- 🎨 **Fits any panel.** Panel, desktop or system tray; pixel-exact sizes, fonts, margins and layouts; follows your Plasma theme.
 
-Pull or merge requests to update translations are especially welcome
+## Install in 30 seconds
 
-![Weather Widget Plus panel popups](preview/popups-2.png)
+**1. Download and install** (Plasma 6):
 
-![Weather Widget Plus configuration pages](preview/config-8.png)
-
-## Installation
-### KDE Store/Pling:
-
-[https://store.kde.org/p/2281196](https://store.kde.org/p/2281196)
-
-### Discover:
-
-Right click on the panel/desktop -> Add or Manage Widgets... -> Get New... -> Download New Plasma Widgets -> Search for Weather Widget Plus -> Download -> Add to a panel or the desktop
-
-#### GitHub CLI:
-
-`git clone https://github.com/Satyam709/weather-widget-enhanced`
-
-`cd weather-widget-enhanced`
-
-`cp -r weather.widget.plus/ ~/.local/share/plasma/plasmoids/weather.widget.plus`
-
-#### GitHub GUI:
-
-- Download and extract weather-widget-enhanced.zip
-
-then
-
-- From the panel context menu or Desktop Edit Mode: Add or Manage Widgets... -> Get New... -> Install Widget From Local File...-> use the file dialog that appears to find and select weather.widget.plus.plasmoid
-
-or
-
-- Copy the weather.widget.plus folder to ~/.local/share/plasma/plasmoids
-
-## Using Weather Widget Plus in the System Tray:
-For a newly installed plasmoid to appear as a System Tray entry, it is necessary to log out and log back in or restart plasmashell
-
-As a System Tray entry, Weather Widget Plus may only respond to Location changes after you log out and log back in or restart plasmashell. This unintended behavior is currently under investigation
-
-## Notes
-The integrated Met.no search function may return in the future. For now, use [Geonames.org](https://www.geonames.org/) to find the latitude, longitude, and altitude for your location.
-
-With an update from Plasma 5 to Plasma 6, users may encounter the following error:
-```
-file:///~/.local/share/plasma/plasmoids/weather.widget.plus/contents/ui/main.qml:55:5: Type OpenWeatherMap unavailable 
-file:///~/.local/share/plasma/plasmoids/weather.widget.plus/contents/ui/providers/OpenWeatherMap.qml:18:1: module "QtQml.XmlListModel" is not installed
+```sh
+curl -LO https://github.com/Satyam709/weather-widget-enhanced/releases/latest/download/weather-widget-enhanced.plasmoid
+kpackagetool6 -t Plasma/Applet -i weather-widget-enhanced.plasmoid   # use -u to upgrade
 ```
 
-The missing package is [qml6-module-qtqml-xmllistmodel](https://packages.debian.org/sid/qml6-module-qtqml-xmllistmodel) (Debian) / [qt5-xmlpatterns](https://archlinux.org/packages/extra/x86_64/qt5-xmlpatterns/) (Arch) / [qt5-qtxmlpatterns](https://packages.fedoraproject.org/pkgs/qt5-qtxmlpatterns/qt5-qtxmlpatterns/) (Fedora). Installation instructions for this package are below: 
-Debian: $ sudo apt install qml6-module-qtqml-xmllistmodel 
-Arch Linux: $ sudo pacman -S qt5-declarative $ sudo pacman -S qt5-xmlpatterns 
-Fedora: $ sudo dnf install qt5-qtxmlpatterns 
-After installation, restart or log out and log back in.
+<details>
+<summary>No terminal? Install from the file manager / widget explorer</summary>
 
-### Contributing
-Start a discussion to propose new features or ask questions!
+Download [`weather-widget-enhanced.plasmoid`](https://github.com/Satyam709/weather-widget-enhanced/releases/latest/download/weather-widget-enhanced.plasmoid), then right-click your panel → **Add or Manage Widgets…** → **Get New…** → **Install Widget From Local File…** and pick the file.
+</details>
 
-Please open an issue if you notice any bugs, errors, or unexpected behavior.
+<details>
+<summary>From source</summary>
 
-Pull requests are appreciated.
+```sh
+git clone https://github.com/Satyam709/weather-widget-enhanced
+cd weather-widget-enhanced
+scripts/install.sh          # installs for your user and reloads Plasma
+```
+</details>
 
-### Policy on LLM usage
+**2. Add it:** right-click the panel → **Add or Manage Widgets…** → search **“Weather Widget Enhanced”** → drag it to your panel or desktop.
 
-Disclosure of LLM usage in commits and pull requests is required. Contributions free of LLM output are encouraged. Poor-quality contributions will not be merged.
+**3. That's it.** It detects your location and shows your weather. Add more places in its settings.
 
-The lead developer of the original Weather Widget Plus (tully-t) codes without the interference of an LLM.
+> Coming from *Weather Widget Plus*? This edition installs side by side under its own ID (`weather.widget.plus.enhanced`), so you can try it without losing your old setup.
 
-### License
+## Features
 
-This project is licensed under the GNU GPL v2 - see the [LICENSE.md](LICENSE.md) file for details.
+### Automatic “current location”
 
-### Acknowledgements
-As noted in the intro, this plasmoid is a fork of [Weather Widget 2](https://github.com/blackadderkate/weather-widget-2) by [blackadderkate](https://github.com/blackadderkate) which is based on [Weather Widget](https://github.com/kotelnik/plasma-applet-weather-widget) by [Kotelnik](https://github.com/kotelnik).
+| Source | Typical accuracy | How |
+| --- | --- | --- |
+| **Saved Wi-Fi locations** | exact | Places you confirmed for the Wi-Fi networks around you. Matched on your machine — no internet request. |
+| **GPS / system location** | metres – km | GeoClue (GPS, mobile modem, Wi-Fi) when available. |
+| **Wi-Fi positioning** | 10 – 500 m | Nearby access points looked up via [beaconDB](https://beacondb.net) (free) or — with your own key — Google's database, the one Chrome and Google Maps use. |
+| **IP address** | 25 km – hundreds of km | Consensus of four providers; disagreement is detected and shown as *approximate*. |
 
+- The place **name always matches the position** (neighbourhood level for precise fixes, town level for approximate ones).
+- The popup shows **where the location came from, its accuracy and age**, and a **“How your location was determined”** report per source.
+- **Not here?** Search your town and keep *Remember for this Wi-Fi network* — from then on it is recognised instantly whenever those networks are nearby.
+- Re-checks every 15 minutes (configurable) and after resume — essentially free when you haven't moved.
+- Full details: [docs/LOCATION.md](docs/LOCATION.md).
+
+### Forecast & display
+
+- Meteogram with temperature curve, precipitation bars, pressure, wind direction and speed; adjustable length (Open-Meteo), size and fonts.
+- 7-day forecast in 6-hour periods; multiple places with quick previous/next switching.
+- Providers: **Open-Meteo** (recommended, no key), **met.no**, **OpenWeather**.
+- Units: °C/°F/K, hPa/inHg/mmHg, m/s, km/h, mph, mm/in; local, UTC or the place's own time zone.
+- Panel, desktop and **system tray** modes; icon/text layouts, exact sizes, margins, drop shadow.
+- Offline-friendly cache, clear error states with one-click retry, 20+ translations.
+
+## Screenshots
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/location-picker.png" alt="'Where are you?' search with 'Remember for this Wi-Fi network'"><br><sub><b>Not here?</b> Search once, remember it for your Wi-Fi.</sub></td>
+<td width="50%"><img src="docs/screenshots/location-report.png" alt="Report of how the location was determined"><br><sub><b>Transparent:</b> what every location source said.</sub></td>
+</tr>
+</table>
+
+<img src="docs/screenshots/states.png" alt="Locating, error and empty states"><br>
+<sub>Helpful states instead of a blank widget: locating, offline with retry, and first-run setup.</sub>
+
+<details>
+<summary>Settings and classic layouts</summary>
+
+<img src="docs/screenshots/settings.png" alt="Location settings: sources, Google API key, saved Wi-Fi locations" width="700">
+
+![Panel layouts](preview/collage-3.png)
+![Panel popups](preview/popups-2.png)
+![Configuration pages](preview/config-8.png)
+</details>
+
+## Privacy
+
+On first run the widget detects your location so it can show your weather. Here is everything it sends, and where:
+
+| What | Sent to | When |
+| --- | --- | --- |
+| Coordinates of your places | Your weather provider (Open-Meteo by default) | Every forecast refresh |
+| Nearby Wi-Fi access point IDs (BSSIDs) | beaconDB, or Google if you set a key | Only when the visible networks change; never for networks ending in `_nomap` |
+| Your IP address (implicitly) | ip-api.com, ipwho.is, ipinfo.io, freeipapi.com | Location refresh, if *IP address* is enabled |
+| Coordinates | OpenStreetMap Nominatim / Photon / BigDataCloud | To name a new position (cached) |
+
+Every source can be switched off in **Settings → Location**. Saved Wi-Fi locations never leave your machine.
+
+## FAQ
+
+<details>
+<summary><b>The location is wrong / only approximate.</b></summary>
+
+That happens when only your IP address is available — mobile and many home ISPs are geolocated tens or hundreds of km away. Click **Not here?** next to the place name, search your town and keep *Remember for this Wi-Fi network*. For automatic street-level accuracy everywhere, add a free Google Geolocation API key — see [docs/LOCATION.md](docs/LOCATION.md#google-level-accuracy).
+</details>
+
+<details>
+<summary><b>Do I need an API key?</b></summary>
+
+No. Weather comes from Open-Meteo without a key. A Google key is optional and only improves Wi-Fi positioning (free up to 10,000 lookups/month; the widget typically uses a few per day).
+</details>
+
+<details>
+<summary><b>“Type OpenWeatherMap unavailable” / “module QtQml.XmlListModel is not installed”.</b></summary>
+
+Install the XmlListModel QML module — Debian/Ubuntu: `sudo apt install qml6-module-qtqml-xmllistmodel`, Arch: `sudo pacman -S qt6-declarative`, Fedora: `sudo dnf install qt6-qtdeclarative` — then log out and back in.
+</details>
+
+<details>
+<summary><b>The widget doesn't appear in the system tray / ignores location changes there.</b></summary>
+
+Plasma only picks up new tray entries after a restart: log out and back in, or run `systemctl --user restart plasma-plasmashell`.
+</details>
+
+<details>
+<summary><b>How do I uninstall?</b></summary>
+
+`kpackagetool6 -t Plasma/Applet -r weather.widget.plus.enhanced`
+</details>
+
+## Contributing
+
+Bug reports, ideas and translations are very welcome — [open an issue](https://github.com/Satyam709/weather-widget-enhanced/issues). Developers: see [CONTRIBUTING.md](CONTRIBUTING.md) (setup, tests, screenshots) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (how it works). Translators: [translations/ReadMe.md](translations/ReadMe.md).
+
+## Credits
+
+Weather Widget Enhanced is a fork of [Weather Widget Plus](https://github.com/tully-t/weather-widget-plus) by Tully Turk and Kate Buckley, itself based on [weather-widget-2](https://store.kde.org/p/1683743/) and Martin Kotelnik's [plasma-applet-weather-widget](https://store.kde.org/p/998917). Weather icons by [Erik Flowers](https://erikflowers.github.io/weather-icons/). Forecast data: [Open-Meteo](https://open-meteo.com), [MET Norway](https://api.met.no), [OpenWeather](https://openweathermap.org). Location: [beaconDB](https://beacondb.net), [GeoClue](https://gitlab.freedesktop.org/geoclue/geoclue), [OpenStreetMap](https://www.openstreetmap.org/copyright).
+
+Licensed under the [GNU GPL v2 or later](LICENSE.md).
