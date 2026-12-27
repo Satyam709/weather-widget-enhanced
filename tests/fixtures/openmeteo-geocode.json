@@ -1,0 +1,65 @@
+{
+    "results": [
+        {
+            "id": 2884161,
+            "name": "Kreuzberg",
+            "latitude": 52.49973,
+            "longitude": 13.40338,
+            "elevation": 80.0,
+            "feature_code": "PPLX",
+            "country_code": "DE",
+            "admin1_id": 2950157,
+            "admin3_id": 6547383,
+            "admin4_id": 6547539,
+            "timezone": "Europe/Berlin",
+            "population": 153135,
+            "postcodes": [
+                "10963"
+            ],
+            "country_id": 2921044,
+            "country": "Germany",
+            "admin1": "State of Berlin",
+            "admin3": "Berlin, Stadt",
+            "admin4": "Berlin"
+        },
+        {
+            "id": 2884176,
+            "name": "Kreuzberg",
+            "latitude": 49.43773,
+            "longitude": 12.51421,
+            "elevation": 622.0,
+            "feature_code": "MT",
+            "country_code": "DE",
+            "admin1_id": 2951839,
+            "admin2_id": 2859444,
+            "admin3_id": 3220859,
+            "admin4_id": 6558587,
+            "timezone": "Europe/Berlin",
+            "country_id": 2921044,
+            "country": "Germany",
+            "admin1": "Bavaria",
+            "admin2": "Upper Palatinate",
+            "admin3": "Landkreis Schwandorf",
+            "admin4": "Winklarn, Markt"
+        },
+        {
+            "id": 2773509,
+            "name": "Kreuzberg",
+            "latitude": 46.94944,
+            "longitude": 12.50111,
+            "elevation": 2527.0,
+            "feature_code": "PK",
+            "country_code": "AT",
+            "admin1_id": 2763586,
+            "admin2_id": 2772504,
+            "admin3_id": 7872598,
+            "timezone": "Europe/Vienna",
+            "country_id": 2782113,
+            "country": "Austria",
+            "admin1": "Tyrol",
+            "admin2": "Politischer Bezirk Lienz",
+            "admin3": "Matrei in Osttirol"
+        }
+    ],
+    "generationtime_ms": 0.128014
+}

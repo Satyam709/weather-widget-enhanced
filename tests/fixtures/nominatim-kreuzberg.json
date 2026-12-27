@@ -1,0 +1,29 @@
+{
+    "place_id": 146172391,
+    "licence": "Data \u00a9 OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+    "osm_type": "relation",
+    "osm_id": 55765,
+    "lat": "52.4976443",
+    "lon": "13.4119140",
+    "category": "boundary",
+    "type": "administrative",
+    "place_rank": 20,
+    "importance": 0.5651121503442481,
+    "addresstype": "suburb",
+    "name": "Kreuzberg",
+    "display_name": "Kreuzberg, Friedrichshain-Kreuzberg, Berlin, Germany",
+    "address": {
+        "suburb": "Kreuzberg",
+        "borough": "Friedrichshain-Kreuzberg",
+        "city": "Berlin",
+        "ISO3166-2-lvl4": "DE-BE",
+        "country": "Germany",
+        "country_code": "de"
+    },
+    "boundingbox": [
+        "52.4827923",
+        "52.5093816",
+        "13.3682291",
+        "13.4529296"
+    ]
+}

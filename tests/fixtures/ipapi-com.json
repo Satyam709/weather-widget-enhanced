@@ -1,0 +1,10 @@
+{
+ "status": "success",
+ "country": "Germany",
+ "countryCode": "DE",
+ "regionName": "Brandenburg",
+ "city": "Potsdam",
+ "lat": 52.3906,
+ "lon": 13.0645,
+ "timezone": "Europe/Berlin"
+}

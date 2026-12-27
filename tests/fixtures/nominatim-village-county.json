@@ -1,0 +1,32 @@
+{
+    "place_id": 436118879,
+    "licence": "Data \u00a9 OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+    "osm_type": "node",
+    "osm_id": 14523264769,
+    "lat": "10.1122322",
+    "lon": "76.4248725",
+    "category": "place",
+    "type": "quarter",
+    "place_rank": 20,
+    "importance": 0.1333835851071946,
+    "addresstype": "quarter",
+    "name": "Kunnuvazhy",
+    "display_name": "Kunnuvazhy, Marampilly, Kunnathunad, Ernakulam, Kerala, 683105, India",
+    "address": {
+        "quarter": "Kunnuvazhy",
+        "village": "Marampilly",
+        "county": "Kunnathunad",
+        "state_district": "Ernakulam",
+        "state": "Kerala",
+        "ISO3166-2-lvl4": "IN-KL",
+        "postcode": "683105",
+        "country": "India",
+        "country_code": "in"
+    },
+    "boundingbox": [
+        "10.1022322",
+        "10.1222322",
+        "76.4148725",
+        "76.4348725"
+    ]
+}
