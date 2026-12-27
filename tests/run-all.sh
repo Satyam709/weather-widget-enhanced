@@ -7,7 +7,7 @@ set -u
 cd "$(dirname "$0")/.."
 status=0
 echo "== Unit tests (node --test)"
-node --test tests/unit/ || status=1
+node --test tests/unit/*.test.js || status=1
 echo
 echo "== UI tests (qmltestrunner)"
 tests/run-qml-tests.sh 2>&1 | grep -E "^(PASS|FAIL|Totals)|Actual|Expected|Loc:" || true
